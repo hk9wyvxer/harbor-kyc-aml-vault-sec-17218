@@ -1,0 +1,7 @@
+variant=nop patch=none exit_code=1
+seconds=0.367
+Ran 56 tests in 0.225s
+FAILED (failures=36, errors=1)
+Ran 56 tests in 0.225s
+
+FAILED (failures=36, errors=1)

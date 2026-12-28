@@ -1,0 +1,14 @@
+{
+  "checkpoint": "m4",
+  "title": "Webhooks, SSRF and SAR chain",
+  "description": "Raw-body HMAC with nonce replay store, SSRF validation and hash-chained SAR audit complete the reference.",
+  "modules_from_reference": [
+    "bureau_hooks.py",
+    "dossier_api.py",
+    "partner_auth.py",
+    "pii_vault.py",
+    "sar_chain.py"
+  ],
+  "seed": 417218,
+  "replay": "copy app/ over environment/app in a scratch tree and run python3 -m unittest discover -s tests"
+}

@@ -1,0 +1,397 @@
+diff --git a/environment/app/bureau_hooks.py b/environment/app/bureau_hooks.py
+index 369041c..5ca3d7f 100644
+--- a/environment/app/bureau_hooks.py
++++ b/environment/app/bureau_hooks.py
+@@ -1,46 +1,86 @@
+-"""Bureau webhook intake and callback URL handling.
++"""Bureau webhook intake and callback URL handling, alternate build.
+ 
+-Baseline flaws: the signature is checked over re-serialized JSON
+-instead of the raw body, nonces and timestamps are never checked so
+-captured webhooks replay, and callback URLs are accepted without any
+-SSRF validation, including cloud metadata addresses and redirects.
++Replay defense uses INSERT OR IGNORE on the nonce primary key and
++checks the affected row count, so the check and the store are one
++atomic statement. SSRF validation leans on the ipaddress module
++classification flags plus an explicit metadata address check, and
++every redirect hop is validated before acceptance.
+ """
+ import hashlib
+ import hmac
++import ipaddress
+ import json
++from urllib.parse import urlparse
++
++WINDOW = 300
++METADATA = ipaddress.ip_address("169.254.169.254")
+ 
+ 
+ def sign_payload(secret, raw_body):
+     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+ 
+ 
++def _blocked_ip(text):
++    try:
++        addr = ipaddress.ip_address(text)
++    except ValueError:
++        return False
++    if addr == METADATA:
++        return True
++    return bool(addr.is_private or addr.is_loopback or addr.is_link_local
++                or addr.is_reserved or addr.is_multicast or addr.is_unspecified)
++
++
+ def validate_callback_url(url, resolved_ips=None):
+     if not url:
+         return False, "empty_url"
++    parsed = urlparse(url)
++    if parsed.scheme != "https":
++        return False, "scheme_not_https"
++    if "@" in (parsed.netloc or ""):
++        return False, "credentials_in_url"
++    host = (parsed.hostname or "").rstrip(".").lower()
++    if not host or host == "localhost" or host.endswith(".local"):
++        return False, "local_hostname"
++    if _blocked_ip(host):
++        return False, "private_address"
++    if any(_blocked_ip(ip) for ip in (resolved_ips or [])):
++        return False, "resolves_to_private"
+     return True, "ok"
+ 
+ 
+ def check_callback(url, redirect_chain=None, resolved_ips=None):
+-    ok, reason = validate_callback_url(url, resolved_ips=resolved_ips)
+-    if not ok:
+-        return 400, {"error": reason}
++    for candidate in [url] + list(redirect_chain or []):
++        ok, reason = validate_callback_url(
++            candidate, resolved_ips=resolved_ips if candidate == url else None)
++        if not ok:
++            return 400, {"error": reason}
+     return 200, {"callback": "accepted", "url": url}
+ 
+ 
+ def verify_and_accept(store, secret, raw_body, signature, nonce, timestamp, now,
+                       callback_url=None, redirect_chain=None, resolved_ips=None):
+-    try:
+-        parsed = json.loads(raw_body.decode("utf-8"))
+-    except Exception:
+-        return 400, {"error": "invalid_json"}
+-    canonical = json.dumps(parsed, sort_keys=True).encode("utf-8")
+-    expected = sign_payload(secret, canonical)
+-    if signature != expected:
++    if not signature or not hmac.compare_digest(sign_payload(secret, raw_body), signature):
+         return 401, {"error": "bad_signature"}
++    if not nonce:
++        return 400, {"error": "missing_nonce"}
++    if abs(int(now) - int(timestamp)) > WINDOW:
++        return 400, {"error": "stale_timestamp"}
+     if callback_url:
+         status, body = check_callback(callback_url, redirect_chain, resolved_ips)
+         if status != 200:
+             return status, body
++    cursor = store.conn.execute(
++        "INSERT OR IGNORE INTO webhook_nonces (nonce, seen_at) VALUES (?, ?)",
++        (nonce, int(now)),
++    )
++    store.conn.commit()
++    if cursor.rowcount == 0:
++        return 409, {"error": "replay"}
++    try:
++        parsed = json.loads(raw_body.decode("utf-8"))
++    except Exception:
++        return 400, {"error": "invalid_json"}
+     store.conn.execute(
+         "INSERT INTO callback_log (url, status) VALUES (?, ?)",
+         (callback_url or "", "accepted"),
+diff --git a/environment/app/dossier_api.py b/environment/app/dossier_api.py
+index 0cfa1da..b7913e1 100644
+--- a/environment/app/dossier_api.py
++++ b/environment/app/dossier_api.py
+@@ -1,10 +1,11 @@
+-"""Dossier read and search.
++"""Dossier read and search, alternate implementation.
+ 
+-Baseline flaws: no partner isolation (BOLA) and SQL built by string
+-interpolation, so filter values can change the query structure.
++Existence hiding: the partner predicate lives inside the bound SQL
++for single reads, so a cross-partner dossier and a missing dossier
++both return 404. Search loads only the calling partner rows through a
++bound query and applies the text and tier filters in Python, so user
++input never becomes SQL syntax at all.
+ """
+-from . import partner_auth
+-
+ COLUMNS = "id, partner_id, merchant_name, tier, risk_score, amount_cents, subject_id, status"
+ 
+ 
+@@ -13,21 +14,36 @@ def _row_dict(row):
+ 
+ 
+ def get_dossier(store, partner_id, dossier_id):
+-    if not partner_auth.authorize_partner(partner_id, None):
++    if partner_id is None:
+         return 401, {"error": "unauthenticated"}
+-    sql = "SELECT %s FROM dossiers WHERE id = %s" % (COLUMNS, dossier_id)
+-    row = store.conn.execute(sql).fetchone()
++    if isinstance(dossier_id, str) and dossier_id.isdigit():
++        dossier_id = int(dossier_id)
++    if not isinstance(dossier_id, int):
++        return 400, {"error": "invalid_id"}
++    row = store.conn.execute(
++        "SELECT %s FROM dossiers WHERE id = ? AND partner_id = ?" % COLUMNS,
++        (dossier_id, partner_id),
++    ).fetchone()
+     if row is None:
+         return 404, {"error": "not_found"}
+     return 200, _row_dict(row)
+ 
+ 
+ def search_dossiers(store, partner_id, query="", tier=None):
+-    if not partner_auth.authorize_partner(partner_id, None):
++    if partner_id is None:
+         return 401, {"error": "unauthenticated"}
+-    sql = "SELECT %s FROM dossiers WHERE merchant_name LIKE '%%%s%%'" % (COLUMNS, query)
+-    if tier:
+-        sql += " AND tier = '%s'" % tier
+-    sql += " ORDER BY id LIMIT 200"
+-    rows = store.conn.execute(sql).fetchall()
+-    return 200, [_row_dict(r) for r in rows]
++    rows = store.conn.execute(
++        "SELECT %s FROM dossiers WHERE partner_id = ? ORDER BY id" % COLUMNS,
++        (partner_id,),
++    ).fetchall()
++    needle = (query or "").lower()
++    out = []
++    for row in rows:
++        if needle and needle not in row["merchant_name"].lower():
++            continue
++        if tier and row["tier"] != tier:
++            continue
++        out.append(_row_dict(row))
++        if len(out) >= 200:
++            break
++    return 200, out
+diff --git a/environment/app/partner_auth.py b/environment/app/partner_auth.py
+index 19c2e0c..e655d6b 100644
+--- a/environment/app/partner_auth.py
++++ b/environment/app/partner_auth.py
+@@ -1,13 +1,15 @@
+-"""Partner token authentication.
++"""Partner token authentication, alternate implementation.
+ 
+-Baseline flaw: authorize_partner accepts every authenticated partner,
+-so any partner token can reach any other partner dossier.
++Tokens are looked up by digest through a bound query and the stored
++digest is rechecked with secrets.compare_digest. Authorization is an
++exact string equality on partner ids, with no fallback allow path.
+ """
+ import hashlib
++import secrets
+ 
+ 
+ def hash_token(token):
+-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
++    return hashlib.sha256(("kyb-partner:" + token).encode("utf-8")).hexdigest()
+ 
+ 
+ def authenticate(store, token):
+@@ -17,10 +19,10 @@ def authenticate(store, token):
+     row = store.conn.execute(
+         "SELECT id, token_hash FROM partners WHERE token_hash = ?", (digest,)
+     ).fetchone()
+-    if row is None or row["token_hash"] != digest:
++    if row is None or not secrets.compare_digest(row["token_hash"], digest):
+         return None
+     return row["id"]
+ 
+ 
+ def authorize_partner(request_partner, owner_partner):
+-    return request_partner is not None
++    return bool(request_partner) and bool(owner_partner) and request_partner == owner_partner
+diff --git a/environment/app/pii_vault.py b/environment/app/pii_vault.py
+index 26e99ff..658aef7 100644
+--- a/environment/app/pii_vault.py
++++ b/environment/app/pii_vault.py
+@@ -1,41 +1,94 @@
+-"""Subject PII storage and GDPR erasure.
++"""Subject PII vault, alternate implementation.
+ 
+-Baseline flaws: passport and TIN are stored in plaintext columns and
+-erasure only flips a flag, leaving the plaintext recoverable from a
+-raw database dump.
++No subject key is stored. Each subject gets a random salt and the
++AES-256 key is derived per subject with HMAC-SHA256 from a master key
++supplied through the KYB_MASTER_KEY environment variable, with a
++synthetic development default for the offline task. Erasure shreds
++the salt row and overwrites the ciphertext columns, so neither the
++key nor the ciphertext survives in a raw dump. AML rollups are never
++touched by erasure. Cross-partner erasure returns 404.
+ """
++import base64
++import hashlib
++import hmac
++import os
++import secrets
++
++from . import aes_gcm
++
++_DEV_MASTER = "synthetic-dev-master-key-not-for-production"
++
++
++def _master():
++    return os.environ.get("KYB_MASTER_KEY", _DEV_MASTER).encode("utf-8")
++
++
++def _derive(salt, subject_id):
++    return hmac.new(_master(), salt + b":" + subject_id.encode("utf-8"),
++                    hashlib.sha256).digest()
++
++
++def _seal(key, subject_id, field, value):
++    nonce = secrets.token_bytes(12)
++    aad = ("%s/%s" % (field, subject_id)).encode("utf-8")
++    ciphertext, tag = aes_gcm.encrypt(key, nonce, value.encode("utf-8"), aad)
++    return "v1." + base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
++
++
++def _open(key, subject_id, field, sealed):
++    raw = base64.urlsafe_b64decode(sealed[3:].encode("ascii"))
++    nonce, tag, ciphertext = raw[:12], raw[12:28], raw[28:]
++    aad = ("%s/%s" % (field, subject_id)).encode("utf-8")
++    return aes_gcm.decrypt(key, nonce, ciphertext, tag, aad).decode("utf-8")
+ 
+ 
+ def enroll_subject(store, subject):
++    salt = secrets.token_bytes(24)
++    key = _derive(salt, subject["id"])
+     store.conn.execute(
+         "INSERT OR REPLACE INTO subjects "
+         "(id, partner_id, full_name, passport_plain, tin_plain, passport_ct, tin_ct, erased) "
+-        "VALUES (?, ?, ?, ?, ?, NULL, NULL, 0)",
++        "VALUES (?, ?, ?, NULL, NULL, ?, ?, 0)",
+         (subject["id"], subject["partner_id"], subject["full_name"],
+-         subject["passport"], subject["tin"]),
++         _seal(key, subject["id"], "passport", subject["passport"]),
++         _seal(key, subject["id"], "tin", subject["tin"])),
+     )
+     store.conn.execute(
+-        "INSERT OR REPLACE INTO subject_keys (subject_id, key_hex, salt_hex) VALUES (?, NULL, NULL)",
+-        (subject["id"],),
++        "INSERT OR REPLACE INTO subject_keys (subject_id, key_hex, salt_hex) VALUES (?, NULL, ?)",
++        (subject["id"], salt.hex()),
+     )
+     store.conn.commit()
+ 
+ 
+ def reveal_pii(store, subject_id):
+     row = store.conn.execute(
+-        "SELECT passport_plain, tin_plain FROM subjects WHERE id = ?", (subject_id,)
++        "SELECT passport_ct, tin_ct, erased FROM subjects WHERE id = ?", (subject_id,)
+     ).fetchone()
+-    if row is None:
+-        raise LookupError("subject not found")
+-    return {"passport": row["passport_plain"], "tin": row["tin_plain"]}
++    if row is None or row["erased"]:
++        raise LookupError("subject not found or erased")
++    key_row = store.conn.execute(
++        "SELECT salt_hex FROM subject_keys WHERE subject_id = ?", (subject_id,)
++    ).fetchone()
++    if key_row is None or not key_row["salt_hex"]:
++        raise LookupError("subject salt shredded")
++    key = _derive(bytes.fromhex(key_row["salt_hex"]), subject_id)
++    return {
++        "passport": _open(key, subject_id, "passport", row["passport_ct"]),
++        "tin": _open(key, subject_id, "tin", row["tin_ct"]),
++    }
+ 
+ 
+ def erase_subject(store, partner_id, subject_id):
+     row = store.conn.execute(
+         "SELECT partner_id FROM subjects WHERE id = ?", (subject_id,)
+     ).fetchone()
+-    if row is None:
++    if row is None or row["partner_id"] != partner_id:
+         return 404, {"error": "not_found"}
+-    store.conn.execute("UPDATE subjects SET erased = 1 WHERE id = ?", (subject_id,))
++    store.conn.execute("DELETE FROM subject_keys WHERE subject_id = ?", (subject_id,))
++    store.conn.execute(
++        "UPDATE subjects SET erased = 1, passport_plain = NULL, tin_plain = NULL, "
++        "passport_ct = 'shredded', tin_ct = 'shredded' WHERE id = ?",
++        (subject_id,),
++    )
+     store.conn.commit()
+     return 200, {"erased": subject_id}
+diff --git a/environment/app/sar_chain.py b/environment/app/sar_chain.py
+index 0dd72a4..5facc9c 100644
+--- a/environment/app/sar_chain.py
++++ b/environment/app/sar_chain.py
+@@ -1,36 +1,59 @@
+-"""SAR audit chain.
++"""SAR audit chain, alternate implementation.
+ 
+-Baseline flaws: each row hash covers only its own payload with no
+-link to the previous row, and the verifier never recomputes anything,
+-so mid-chain edits and deletions go undetected.
++The digest material is a canonical JSON list of previous hash,
++sequence, event type, dossier id, actor and payload object, seeded
++from a named genesis value instead of a zero hash. Verification
++replays sequence continuity, previous hash linkage and every digest.
+ """
+ import hashlib
+ import json
+ import sys
+ 
++GENESIS = hashlib.sha256(b"kyb-sar-genesis-v1").hexdigest()
++
+ 
+ def _payload_text(payload):
+     return json.dumps(payload, sort_keys=True)
+ 
+ 
++def _digest(prev_hash, seq, event_type, dossier_id, actor, payload_text):
++    material = json.dumps(
++        [prev_hash, seq, event_type, dossier_id, actor, json.loads(payload_text)],
++        sort_keys=True, separators=(",", ":"),
++    )
++    return hashlib.sha256(material.encode("utf-8")).hexdigest()
++
++
+ def append_event(store, event_type, dossier_id, actor, payload):
+     row = store.conn.execute(
+         "SELECT seq, hash FROM audit_chain ORDER BY seq DESC LIMIT 1"
+     ).fetchone()
+     seq = (row["seq"] + 1) if row else 1
+-    prev_hash = row["hash"] if row else "0" * 64
+-    digest = hashlib.sha256(_payload_text(payload).encode("utf-8")).hexdigest()
++    prev_hash = row["hash"] if row else GENESIS
++    payload_text = _payload_text(payload)
++    digest = _digest(prev_hash, seq, event_type, dossier_id, actor, payload_text)
+     store.conn.execute(
+         "INSERT INTO audit_chain VALUES (?, ?, ?, ?, ?, ?, ?)",
+-        (seq, event_type, dossier_id, actor, _payload_text(payload), prev_hash, digest),
++        (seq, event_type, dossier_id, actor, payload_text, prev_hash, digest),
+     )
+     store.conn.commit()
+     return digest
+ 
+ 
+ def verify_chain(store):
+-    rows = store.conn.execute("SELECT seq FROM audit_chain ORDER BY seq").fetchall()
+-    return len(rows) >= 0
++    prev_hash = GENESIS
++    expected = 1
++    for row in store.conn.execute(
++            "SELECT seq, event_type, dossier_id, actor, payload, prev_hash, hash "
++            "FROM audit_chain ORDER BY seq"):
++        if row["seq"] != expected or row["prev_hash"] != prev_hash:
++            return False
++        if _digest(row["prev_hash"], row["seq"], row["event_type"],
++                   row["dossier_id"], row["actor"], row["payload"]) != row["hash"]:
++            return False
++        prev_hash = row["hash"]
++        expected += 1
++    return True
+ 
+ 
+ def main(argv=None):

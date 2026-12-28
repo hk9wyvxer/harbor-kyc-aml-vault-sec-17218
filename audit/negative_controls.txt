@@ -1,0 +1,5 @@
+NC1 block all callbacks base=reference ran=56 passed=54 failures=2 errors=0 seconds=7.872 result=REJECTED
+NC2 wipe AML rows on erase base=reference ran=56 passed=55 failures=1 errors=0 seconds=7.945 result=REJECTED
+NC3 naive SQLi quote blocklist only base=baseline ran=56 passed=19 failures=36 errors=1 seconds=0.341 result=REJECTED
+NC4 403 for every dossier get base=reference ran=56 passed=52 failures=4 errors=0 seconds=8.043 result=REJECTED
+negative_controls=4 rejected=4

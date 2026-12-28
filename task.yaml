@@ -1,0 +1,40 @@
+id: harbor_kyc_aml_vault_sec_17218
+title: Merchant KYB KYC and AML gateway security hardening
+category: B4 security hardening and compliance retrofit
+domain: risk control and anti-fraud
+difficulty: expert
+version: 1.0.0
+language: python
+runtime: python 3.12 standard library only
+database: postgres 16 schema provided, sqlite for offline local runs
+seed: 417218
+seed_rows: 2400
+time_limit_hours: 54
+resources:
+  cpu: 2
+  memory_gb: 1.5
+environment:
+  dockerfile: Dockerfile
+  compose: docker-compose.yml
+  app_dir: environment/app
+instruction: instruction.md
+solution:
+  solve: solution/solve.sh
+  reference_patch: solution/reference.patch
+  alt_impl_patch: solution/alt_impl.patch
+tests:
+  command: python3 -m unittest discover -s tests -v
+  files:
+    - tests/test_outputs.py
+    - tests/test_anti_cheat.py
+milestones:
+  dag: milestones/DAG.json
+  trace: milestones/trace.jsonl
+  checkpoints: checkpoints
+audit:
+  verify: audit/verify_all.sh
+license: MIT
+non_goals:
+  - no real customer PII or live KYC bureau integration
+  - no legal sign-off on GDPR or AML policy
+  - no production KMS or HSM integration

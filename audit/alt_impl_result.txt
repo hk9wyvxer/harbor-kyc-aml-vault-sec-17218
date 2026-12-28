@@ -1,0 +1,7 @@
+variant=alt_impl patch=solution/alt_impl.patch exit_code=0
+seconds=8.164
+Ran 56 tests in 8.023s
+OK
+Ran 56 tests in 8.023s
+
+OK

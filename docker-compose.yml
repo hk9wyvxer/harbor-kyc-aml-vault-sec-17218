@@ -1,0 +1,43 @@
+services:
+  app:
+    build: .
+    environment:
+      KYB_DB: /workspace/data/kyb.db
+      KYB_WEBHOOK_SECRET: synthetic-webhook-secret
+    volumes:
+      - ./environment:/workspace/environment
+      - app-data:/workspace/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    mem_limit: 1.5g
+    cpus: 2.0
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: kyb
+      POSTGRES_USER: kyb
+      POSTGRES_PASSWORD: synthetic-local-only
+    volumes:
+      - ./environment/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - db-data:/var/lib/postgresql/data
+  oracle:
+    build: .
+    profiles: ["oracle"]
+    volumes:
+      - ./environment:/workspace/environment
+      - ./solution:/workspace/solution:ro
+    working_dir: /workspace
+    command: ["bash", "solution/solve.sh"]
+  tests:
+    build: .
+    profiles: ["tests"]
+    volumes:
+      - ./environment:/workspace/environment
+      - ./tests:/workspace/tests:ro
+    working_dir: /workspace
+    command: ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+volumes:
+  app-data:
+  db-data:

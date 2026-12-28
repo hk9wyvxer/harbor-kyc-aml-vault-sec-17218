@@ -1,0 +1,7 @@
+variant=reference patch=solution/reference.patch exit_code=0
+seconds=7.835
+Ran 56 tests in 7.693s
+OK
+Ran 56 tests in 7.693s
+
+OK

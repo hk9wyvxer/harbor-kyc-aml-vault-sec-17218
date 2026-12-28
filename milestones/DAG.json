@@ -1,0 +1,55 @@
+{
+  "task": "harbor_kyc_aml_vault_sec_17218",
+  "seed": 417218,
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Vulnerable baseline",
+      "window_hours": "0-10",
+      "checkpoint": "checkpoints/m1",
+      "depends_on": [],
+      "exit_criteria": "Seed 417218 loads 2400 dossiers and all four flaw classes reproduce under the test suite, which fails."
+    },
+    {
+      "id": "M2",
+      "title": "Partner isolation and bound SQL",
+      "window_hours": "10-16",
+      "checkpoint": "checkpoints/m2",
+      "depends_on": ["M1"],
+      "exit_criteria": "Cross-partner get and search leak nothing, injection strings do not broaden results, legitimate search still works."
+    },
+    {
+      "id": "M3",
+      "title": "PII vault and GDPR erasure",
+      "window_hours": "16-21",
+      "checkpoint": "checkpoints/m3",
+      "depends_on": ["M2"],
+      "exit_criteria": "Passport and TIN are AES-256-GCM ciphertext at rest, erasure shreds key material, AML rollups stay exact."
+    },
+    {
+      "id": "M4",
+      "title": "Webhooks, SSRF and SAR chain",
+      "window_hours": "21-26",
+      "checkpoint": "checkpoints/m4",
+      "depends_on": ["M3"],
+      "exit_criteria": "Raw-body HMAC, 300 second window, nonce replay 409, SSRF blocks, and hash-chained SAR verification all pass."
+    },
+    {
+      "id": "M5",
+      "title": "Tests, negative controls and mutation",
+      "window_hours": "26-38",
+      "checkpoint": null,
+      "depends_on": ["M4"],
+      "exit_criteria": "Behavior and anti-cheat suites pass on reference and alternate, fail on nop and on every negative control, mutant kill rate at least 85 percent."
+    },
+    {
+      "id": "M6",
+      "title": "Model trial, compliance and audit pack",
+      "window_hours": "38-54",
+      "checkpoint": null,
+      "depends_on": ["M5"],
+      "exit_criteria": "Isolated trial logged, anti-cheat audit written, SPDX and compliance scans clean, SHA256SUMS verifies."
+    }
+  ],
+  "edges": [["M1", "M2"], ["M2", "M3"], ["M3", "M4"], ["M4", "M5"], ["M5", "M6"]]
+}

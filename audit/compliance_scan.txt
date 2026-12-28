@@ -1,0 +1,7 @@
+files_scanned=87
+credential_pattern_hits=0
+banned_punctuation_hits=0
+copyleft_dependency_hits=0
+runtime_third_party_dependencies=0
+real_pii=none synthetic seed 417218 only
+compliance_ok=True

@@ -1,0 +1,50 @@
+{
+  "checkpoints": [
+    {
+      "checkpoint": "m1",
+      "ran": 56,
+      "passed": 19,
+      "failures": 36,
+      "errors": 1,
+      "exit_code": 1,
+      "seconds": 0.345
+    },
+    {
+      "checkpoint": "m2",
+      "ran": 56,
+      "passed": 29,
+      "failures": 26,
+      "errors": 1,
+      "exit_code": 1,
+      "seconds": 0.328
+    },
+    {
+      "checkpoint": "m3",
+      "ran": 56,
+      "passed": 36,
+      "failures": 20,
+      "errors": 0,
+      "exit_code": 1,
+      "seconds": 8.218
+    },
+    {
+      "checkpoint": "m4",
+      "ran": 56,
+      "passed": 56,
+      "failures": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "seconds": 8.005
+    }
+  ],
+  "checks": {
+    "dag_acyclic": true,
+    "trace_rows": 6,
+    "m1_fails": true,
+    "m2_partial": true,
+    "m3_partial": true,
+    "progress_increasing": true,
+    "m4_passes": true
+  },
+  "ok": true
+}

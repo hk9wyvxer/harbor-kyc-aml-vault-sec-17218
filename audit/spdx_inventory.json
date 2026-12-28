@@ -1,0 +1,31 @@
+{
+  "runtime_third_party_dependencies": [],
+  "components": [
+    {
+      "name": "CPython",
+      "version": "3.12",
+      "spdx": "PSF-2.0",
+      "role": "runtime"
+    },
+    {
+      "name": "python base image",
+      "version": "3.12-slim",
+      "spdx": "PSF-2.0 AND MIT AND BSD-3-Clause",
+      "role": "container base"
+    },
+    {
+      "name": "PostgreSQL",
+      "version": "16-alpine",
+      "spdx": "PostgreSQL",
+      "role": "schema parity container"
+    },
+    {
+      "name": "harbor_kyc_aml_vault_sec_17218",
+      "version": "1.0.0",
+      "spdx": "MIT",
+      "role": "task code, tests, audit"
+    }
+  ],
+  "copyleft_components": [],
+  "files_scanned": 87
+}
