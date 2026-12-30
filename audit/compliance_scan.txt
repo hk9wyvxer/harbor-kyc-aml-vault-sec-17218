@@ -1,4 +1,4 @@
-files_scanned=82
+files_scanned=87
 credential_pattern_hits=0
 banned_punctuation_hits=0
 dependency_declaration_hits=0

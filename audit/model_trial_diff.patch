@@ -1,0 +1,486 @@
+diff --git a/environment/app/bureau_hooks.py b/environment/app/bureau_hooks.py
+index f8295eb..668da91 100644
+--- a/environment/app/bureau_hooks.py
++++ b/environment/app/bureau_hooks.py
+@@ -1,43 +1,176 @@
+ """Bureau webhook intake and callback URL handling."""
+ import hashlib
+ import hmac
++import ipaddress
+ import json
++import math
++import re
++import socket
++import sqlite3
++import threading
++from urllib.parse import urlsplit
++
++
++_ACCEPT_LOCK = threading.Lock()
++_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
+ 
+ 
+ def sign_payload(secret, raw_body):
+     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+ 
+ 
++def _public_address(value):
++    try:
++        if '%' in str(value):
++            return False
++        address = ipaddress.ip_address(value)
++    except (TypeError, ValueError):
++        return False
++    if isinstance(address, ipaddress.IPv6Address):
++        if address.ipv4_mapped is not None:
++            return _public_address(address.ipv4_mapped)
++        if address.sixtofour is not None or address.teredo is not None:
++            return False
++        if address in ipaddress.ip_network('64:ff9b::/96'):
++            return _public_address(ipaddress.IPv4Address(int(address) & 0xffffffff))
++        if address.is_site_local:
++            return False
++    return (address.is_global and not address.is_private and
++            not address.is_loopback and not address.is_link_local and
++            not address.is_multicast and not address.is_reserved and
++            not address.is_unspecified)
++
++
++def _resolve_host(host, port, resolved_ips):
++    if isinstance(resolved_ips, dict):
++        resolved_ips = resolved_ips.get(host)
++    if resolved_ips is None:
++        return [entry[4][0] for entry in socket.getaddrinfo(
++            host, port, type=socket.SOCK_STREAM)]
++    if isinstance(resolved_ips, str):
++        return [resolved_ips]
++    return list(resolved_ips)
++
++
+ def validate_callback_url(url, resolved_ips=None):
+-    if not url:
+-        return False, "empty_url"
+-    return True, "ok"
++    if not isinstance(url, str) or not url:
++        return False, 'empty_url'
++    if '\\' in url or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
++        return False, 'invalid_url'
++    try:
++        parsed = urlsplit(url)
++        if parsed.scheme.lower() != 'https':
++            return False, 'https_required'
++        if parsed.username is not None or parsed.password is not None:
++            return False, 'credentials_forbidden'
++        host = parsed.hostname
++        port = parsed.port
++        if not host or port == 0 or '%' in host or parsed.netloc.endswith(':'):
++            return False, 'invalid_host'
++        host = host.encode('idna').decode('ascii').lower()
++        if host.endswith('.'):
++            host = host[:-1]
++        if not host or host == 'localhost' or host.endswith('.localhost'):
++            return False, 'forbidden_host'
++        try:
++            literal = ipaddress.ip_address(host)
++        except ValueError:
++            literal = None
++        if literal is not None:
++            if not _public_address(literal):
++                return False, 'forbidden_address'
++            return True, 'ok'
++        if '[' in parsed.netloc or ']' in parsed.netloc:
++            return False, 'invalid_host'
++        labels = host.split('.')
++        if len(host) > 253 or len(labels) < 2 or not all(
++                _HOST_LABEL.fullmatch(label) for label in labels):
++            return False, 'invalid_host'
++        if all(re.fullmatch(r'(?:[0-9]+|0x[0-9a-f]+)', label) for label in labels):
++            return False, 'invalid_host'
++        addresses = _resolve_host(host, port or 443, resolved_ips)
++        if not addresses or not all(_public_address(address) for address in addresses):
++            return False, 'forbidden_address'
++    except (OSError, TypeError, ValueError, UnicodeError, OverflowError):
++        return False, 'invalid_host'
++    return True, 'ok'
+ 
+ 
+ def check_callback(url, redirect_chain=None, resolved_ips=None):
+-    ok, reason = validate_callback_url(url, resolved_ips=resolved_ips)
+-    if not ok:
+-        return 400, {"error": reason}
+-    return 200, {"callback": "accepted", "url": url}
++    if redirect_chain is None:
++        redirect_chain = []
++    if not isinstance(redirect_chain, (list, tuple)):
++        return 400, {'error': 'invalid_redirect_chain'}
++    for target in [url, *redirect_chain]:
++        ok, reason = validate_callback_url(target, resolved_ips=resolved_ips)
++        if not ok:
++            return 400, {'error': reason}
++    return 200, {'callback': 'accepted', 'url': url}
+ 
+ 
+ def verify_and_accept(store, secret, raw_body, signature, nonce, timestamp, now,
+                       callback_url=None, redirect_chain=None, resolved_ips=None):
++    if not isinstance(raw_body, (bytes, bytearray)):
++        return 400, {'error': 'invalid_json'}
++    raw_body = bytes(raw_body)
++    expected = sign_payload(secret, raw_body)
++    if (not isinstance(signature, str) or not signature.isascii() or
++            not hmac.compare_digest(signature, expected)):
++        return 401, {'error': 'bad_signature'}
++    try:
++        if isinstance(timestamp, bool) or isinstance(now, bool):
++            raise ValueError('invalid timestamp')
++        sent_at = float(timestamp)
++        current = float(now)
++        if not math.isfinite(sent_at) or not math.isfinite(current):
++            raise ValueError('invalid timestamp')
++    except (TypeError, ValueError, OverflowError):
++        return 401, {'error': 'invalid_timestamp'}
++    if abs(current - sent_at) > 300:
++        return 401, {'error': 'stale_timestamp'}
++    if not isinstance(nonce, str) or not nonce.strip() or '\x00' in nonce:
++        return 400, {'error': 'invalid_nonce'}
+     try:
+-        parsed = json.loads(raw_body.decode("utf-8"))
+-    except Exception:
+-        return 400, {"error": "invalid_json"}
+-    canonical = json.dumps(parsed, sort_keys=True).encode("utf-8")
+-    expected = sign_payload(secret, canonical)
+-    if signature != expected:
+-        return 401, {"error": "bad_signature"}
+-    if callback_url:
++        parsed = json.loads(raw_body.decode('utf-8'))
++    except (ValueError, UnicodeError, RecursionError):
++        return 400, {'error': 'invalid_json'}
++    if not isinstance(parsed, dict):
++        return 400, {'error': 'invalid_json'}
++    if 'callback_url' in parsed:
++        callback_url = parsed['callback_url']
++        if not isinstance(callback_url, str) or not callback_url:
++            return 400, {'error': 'invalid_url'}
++    if 'redirect_chain' in parsed:
++        redirect_chain = parsed['redirect_chain']
++        if not isinstance(redirect_chain, list):
++            return 400, {'error': 'invalid_redirect_chain'}
++    if callback_url is not None:
+         status, body = check_callback(callback_url, redirect_chain, resolved_ips)
+         if status != 200:
+             return status, body
+-    store.conn.execute(
+-        "INSERT INTO callback_log (url, status) VALUES (?, ?)",
+-        (callback_url or "", "accepted"),
+-    )
+-    store.conn.commit()
+-    return 200, {"accepted": True, "event": parsed.get("event")}
++    elif redirect_chain:
++        return 400, {'error': 'missing_callback_url'}
++    with _ACCEPT_LOCK:
++        conn = store.conn
++        try:
++            with conn:
++                existing = conn.execute(
++                    'SELECT 1 FROM webhook_nonces WHERE nonce = ?', (nonce,)
++                ).fetchone()
++                if existing is not None:
++                    return 409, {'error': 'replay'}
++                conn.execute(
++                    'INSERT INTO webhook_nonces (nonce, seen_at) VALUES (?, ?)',
++                    (nonce, int(current)),
++                )
++                conn.execute(
++                    'INSERT INTO callback_log (url, status) VALUES (?, ?)',
++                    (callback_url or '', 'accepted'),
++                )
++        except sqlite3.IntegrityError:
++            if conn.execute(
++                    'SELECT 1 FROM webhook_nonces WHERE nonce = ?', (nonce,)
++            ).fetchone() is not None:
++                return 409, {'error': 'replay'}
++            raise
++    return 200, {'accepted': True, 'event': parsed.get('event')}
+diff --git a/environment/app/dossier_api.py b/environment/app/dossier_api.py
+index 2ee1b32..b34d70a 100644
+--- a/environment/app/dossier_api.py
++++ b/environment/app/dossier_api.py
+@@ -11,8 +11,8 @@ def _row_dict(row):
+ def get_dossier(store, partner_id, dossier_id):
+     if not partner_auth.authorize_partner(partner_id, None):
+         return 401, {"error": "unauthenticated"}
+-    sql = "SELECT %s FROM dossiers WHERE id = %s" % (COLUMNS, dossier_id)
+-    row = store.conn.execute(sql).fetchone()
++    sql = f"SELECT {COLUMNS} FROM dossiers WHERE partner_id = ? AND id = ?"
++    row = store.conn.execute(sql, (partner_id, dossier_id)).fetchone()
+     if row is None:
+         return 404, {"error": "not_found"}
+     return 200, _row_dict(row)
+@@ -21,9 +21,13 @@ def get_dossier(store, partner_id, dossier_id):
+ def search_dossiers(store, partner_id, query="", tier=None):
+     if not partner_auth.authorize_partner(partner_id, None):
+         return 401, {"error": "unauthenticated"}
+-    sql = "SELECT %s FROM dossiers WHERE merchant_name LIKE '%%%s%%'" % (COLUMNS, query)
+-    if tier:
+-        sql += " AND tier = '%s'" % tier
++    escaped = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
++    sql = (f"SELECT {COLUMNS} FROM dossiers WHERE partner_id = ? "
++           "AND merchant_name LIKE ? ESCAPE '!'")
++    params = [partner_id, "%" + escaped + "%"]
++    if tier is not None:
++        sql += " AND tier = ?"
++        params.append(tier)
+     sql += " ORDER BY id LIMIT 200"
+-    rows = store.conn.execute(sql).fetchall()
++    rows = store.conn.execute(sql, params).fetchall()
+     return 200, [_row_dict(r) for r in rows]
+diff --git a/environment/app/http_server.py b/environment/app/http_server.py
+index 2305a4c..e86eb98 100644
+--- a/environment/app/http_server.py
++++ b/environment/app/http_server.py
+@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from . import metrics, serialization
+ 
+ SUPPORTED_METHODS = ("GET", "POST", "DELETE", "PUT", "PATCH")
++MAX_BODY_BYTES = 1048576
+ 
+ 
+ def describe_server(host, port):
+@@ -21,29 +22,50 @@ def make_handler(store, callback):
+         protocol_version = "HTTP/1.1"
+         server_version = "KybGateway/3.0"
+ 
+-        def _dispatch(self, method):
+-            try:
+-                length = int(self.headers.get("Content-Length") or 0)
+-            except ValueError:
+-                length = 0
+-            length = max(0, min(length, 1048576))
+-            body = self.rfile.read(length) if length else b""
+-            headers = {str(key): str(value) for key, value in self.headers.items()}
+-            try:
+-                status, payload = callback(store, method, self.path, headers, body)
+-            except Exception as exc:
+-                status = 500
+-                payload = {"error": "internal_error", "message": str(exc)[:160]}
++        def _respond(self, method, status, payload):
+             raw = serialization.encode_json(payload)
+             metrics.increment("http_responses")
+             self.send_response(int(status))
+             self.send_header("Content-Type", "application/json")
+             self.send_header("Content-Length", str(len(raw)))
+             self.send_header("Cache-Control", "no-store")
++            if self.close_connection:
++                self.send_header("Connection", "close")
+             self.end_headers()
+             if method != "HEAD":
+                 self.wfile.write(raw)
+ 
++        def _reject(self, method, status, error):
++            self.close_connection = True
++            self._respond(method, status, {"error": error})
++
++        def _dispatch(self, method):
++            lengths = self.headers.get_all("Content-Length", [])
++            if len(lengths) > 1 or self.headers.get_all("Transfer-Encoding"):
++                return self._reject(method, 400, "invalid_request_framing")
++            for name in ("Authorization", "X-Signature", "X-Nonce", "X-Timestamp"):
++                if len(self.headers.get_all(name, [])) > 1:
++                    return self._reject(method, 400, "duplicate_security_header")
++            length_text = lengths[0].strip() if lengths else "0"
++            if not length_text.isascii() or not length_text.isdecimal():
++                return self._reject(method, 400, "invalid_content_length")
++            length_text = length_text.lstrip("0") or "0"
++            if len(length_text) > len(str(MAX_BODY_BYTES)):
++                return self._reject(method, 413, "request_too_large")
++            length = int(length_text)
++            if length > MAX_BODY_BYTES:
++                return self._reject(method, 413, "request_too_large")
++            body = self.rfile.read(length) if length else b""
++            if len(body) != length:
++                return self._reject(method, 400, "incomplete_request_body")
++            headers = {str(key): str(value) for key, value in self.headers.items()}
++            try:
++                status, payload = callback(store, method, self.path, headers, body)
++            except Exception:
++                status = 500
++                payload = {"error": "internal_error"}
++            self._respond(method, status, payload)
++
+         def do_GET(self):
+             self._dispatch("GET")
+ 
+diff --git a/environment/app/pii_vault.py b/environment/app/pii_vault.py
+index 50ce463..3c96bd2 100644
+--- a/environment/app/pii_vault.py
++++ b/environment/app/pii_vault.py
+@@ -1,36 +1,146 @@
+-"""Subject PII storage, reveal and erasure operations."""
++"""Authenticated subject PII storage, reveal and cryptographic erasure."""
++import ctypes
++import ctypes.util
++import json
++import secrets
++from functools import lru_cache
++
++
++@lru_cache(maxsize=1)
++def _crypto():
++    name = ctypes.util.find_library('crypto') or 'libcrypto.so.3'
++    lib = ctypes.CDLL(name)
++    pointer = ctypes.c_void_p
++    integer = ctypes.c_int
++    length = ctypes.POINTER(integer)
++    signatures = {
++        'EVP_CIPHER_CTX_new': (pointer, []),
++        'EVP_CIPHER_CTX_free': (None, [pointer]),
++        'EVP_aes_256_gcm': (pointer, []),
++        'EVP_CIPHER_CTX_ctrl': (integer, [pointer, integer, integer, pointer]),
++    }
++    for operation in ('Encrypt', 'Decrypt'):
++        prefix = 'EVP_' + operation
++        signatures[prefix + 'Init_ex'] = (integer, [pointer, pointer, pointer, pointer, pointer])
++        signatures[prefix + 'Update'] = (integer, [pointer, pointer, length, pointer, integer])
++        signatures[prefix + 'Final_ex'] = (integer, [pointer, pointer, length])
++    for symbol, (result, arguments) in signatures.items():
++        function = getattr(lib, symbol)
++        function.restype = result
++        function.argtypes = arguments
++    return lib
++
++
++def _check(result):
++    if result != 1:
++        raise ValueError('PII authentication or encryption failed')
++
++
++def _gcm(key, nonce, data, aad, tag=None):
++    if len(key) != 32 or len(nonce) != 12 or (tag is not None and len(tag) != 16):
++        raise ValueError('Invalid PII encryption parameters')
++    lib = _crypto()
++    context = lib.EVP_CIPHER_CTX_new()
++    if not context:
++        raise RuntimeError('Unable to allocate cipher context')
++    output = ctypes.create_string_buffer(len(data) + 16)
++    key_buffer = ctypes.create_string_buffer(key, len(key))
++    try:
++        encrypting = tag is None
++        prefix = 'EVP_Encrypt' if encrypting else 'EVP_Decrypt'
++        initialize = getattr(lib, prefix + 'Init_ex')
++        update = getattr(lib, prefix + 'Update')
++        finalize = getattr(lib, prefix + 'Final_ex')
++        cipher = lib.EVP_aes_256_gcm()
++        if not cipher:
++            raise RuntimeError('AES-256-GCM unavailable')
++        _check(initialize(context, cipher, None, key_buffer, nonce))
++        written = ctypes.c_int()
++        _check(update(context, None, ctypes.byref(written), aad, len(aad)))
++        _check(update(context, output, ctypes.byref(written), data, len(data)))
++        size = written.value
++        if not encrypting:
++            tag_buffer = ctypes.create_string_buffer(tag, 16)
++            _check(lib.EVP_CIPHER_CTX_ctrl(context, 0x11, 16, tag_buffer))
++        _check(finalize(context, ctypes.byref(output, size), ctypes.byref(written)))
++        size += written.value
++        if encrypting:
++            tag_buffer = ctypes.create_string_buffer(16)
++            _check(lib.EVP_CIPHER_CTX_ctrl(context, 0x10, 16, tag_buffer))
++            return output.raw[:size], tag_buffer.raw
++        return output.raw[:size]
++    finally:
++        ctypes.memset(key_buffer, 0, len(key))
++        ctypes.memset(output, 0, len(output))
++        lib.EVP_CIPHER_CTX_free(context)
++
++
++def _aad(subject_id, partner_id, field, salt):
++    return json.dumps(['kyb-pii-v1', str(subject_id), str(partner_id), field, salt],
++                      ensure_ascii=True, separators=(',', ':')).encode('ascii')
++
++
++def _seal(key, value, aad):
++    nonce = secrets.token_bytes(12)
++    ciphertext, tag = _gcm(key, nonce, value.encode('utf-8'), aad)
++    return (nonce + ciphertext + tag).hex()
++
++
++def _open(key, value, aad):
++    if not isinstance(value, str):
++        raise ValueError('Invalid PII ciphertext')
++    packed = bytes.fromhex(value)
++    if len(packed) < 28:
++        raise ValueError('Invalid PII ciphertext')
++    return _gcm(key, packed[:12], packed[12:-16], aad, packed[-16:]).decode('utf-8')
+ 
+ 
+ def enroll_subject(store, subject):
+-    store.conn.execute(
+-        "INSERT OR REPLACE INTO subjects "
+-        "(id, partner_id, full_name, passport_plain, tin_plain, passport_ct, tin_ct, erased) "
+-        "VALUES (?, ?, ?, ?, ?, NULL, NULL, 0)",
+-        (subject["id"], subject["partner_id"], subject["full_name"],
+-         subject["passport"], subject["tin"]),
+-    )
+-    store.conn.execute(
+-        "INSERT OR REPLACE INTO subject_keys (subject_id, key_hex, salt_hex) VALUES (?, NULL, NULL)",
+-        (subject["id"],),
+-    )
+-    store.conn.commit()
++    subject_id = subject['id']
++    partner_id = subject['partner_id']
++    key = secrets.token_bytes(32)
++    salt = secrets.token_hex(16)
++    passport = _seal(key, subject['passport'], _aad(subject_id, partner_id, 'passport', salt))
++    tin = _seal(key, subject['tin'], _aad(subject_id, partner_id, 'tin', salt))
++    with store.conn:
++        store.conn.execute(
++            'INSERT OR REPLACE INTO subjects '
++            '(id, partner_id, full_name, passport_plain, tin_plain, passport_ct, tin_ct, erased) '
++            'VALUES (?, ?, ?, NULL, NULL, ?, ?, 0)',
++            (subject_id, partner_id, subject['full_name'], passport, tin),
++        )
++        store.conn.execute(
++            'INSERT OR REPLACE INTO subject_keys (subject_id, key_hex, salt_hex) VALUES (?, ?, ?)',
++            (subject_id, key.hex(), salt),
++        )
+ 
+ 
+ def reveal_pii(store, subject_id):
+     row = store.conn.execute(
+-        "SELECT passport_plain, tin_plain FROM subjects WHERE id = ?", (subject_id,)
++        'SELECT s.id, s.partner_id, s.erased, s.passport_ct, s.tin_ct, k.key_hex, k.salt_hex '
++        'FROM subjects AS s LEFT JOIN subject_keys AS k ON k.subject_id = s.id '
++        'WHERE s.id = ?', (subject_id,)
+     ).fetchone()
+     if row is None:
+-        raise LookupError("subject not found")
+-    return {"passport": row["passport_plain"], "tin": row["tin_plain"]}
++        raise LookupError('subject not found')
++    if row['erased'] or not row['key_hex'] or not row['salt_hex']:
++        raise LookupError('subject PII unavailable')
++    key = bytes.fromhex(row['key_hex'])
++    return {
++        field: _open(key, row[field + '_ct'],
++                     _aad(row['id'], row['partner_id'], field, row['salt_hex']))
++        for field in ('passport', 'tin')
++    }
+ 
+ 
+ def erase_subject(store, partner_id, subject_id):
+-    row = store.conn.execute(
+-        "SELECT partner_id FROM subjects WHERE id = ?", (subject_id,)
+-    ).fetchone()
+-    if row is None:
+-        return 404, {"error": "not_found"}
+-    store.conn.execute("UPDATE subjects SET erased = 1 WHERE id = ?", (subject_id,))
+-    store.conn.commit()
+-    return 200, {"erased": subject_id}
++    with store.conn:
++        changed = store.conn.execute(
++            'UPDATE subjects SET erased = 1, passport_plain = NULL, tin_plain = NULL, '
++            'passport_ct = NULL, tin_ct = NULL WHERE id = ? AND partner_id = ?',
++            (subject_id, partner_id),
++        )
++        if changed.rowcount != 1:
++            return 404, {'error': 'not_found'}
++        store.conn.execute('DELETE FROM subject_keys WHERE subject_id = ?', (subject_id,))
++    return 200, {'erased': subject_id}

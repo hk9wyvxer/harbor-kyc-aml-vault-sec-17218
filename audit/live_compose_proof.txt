@@ -1,0 +1,59 @@
+# Live Docker Verification Proof (#17218 V3.0.0)
+
+- Static AST Reachability: {'pkg': 'app', 'entries': ['main'], 'total_modules': 25, 'reachable_count': 25, 'orphans': []}
+- Exact Duplicate Code/SQL Files: 0
+- Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.401
+- Solve Container Isolation: True
+
+## NOP (Untouched Starter)
+- runner: live_docker_compose
+- verify_rc: 1
+- tail:
+test_webhook_with_ssrf_callback_rejected (test_outputs.TestWebhooks.test_webhook_with_ssrf_callback_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/tests/test_outputs.py", line 303, in test_webhook_with_ssrf_callback_rejected
+    self.assertEqual(status, 400)
+AssertionError: 401 != 400
+
+----------------------------------------------------------------------
+Ran 71 tests in 2.914s
+
+FAILED (failures=40, errors=1)
+
+## Oracle Reference Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- live_pg_proof:
+8
+7231
+- live_redis_proof:
+9
+total_commands_processed:208
+keyspace_hits:10
+keyspace_misses:0
+- tail:
+y_rejected (test_outputs.TestWebhooks.test_tampered_body_rejected) ... ok
+test_webhook_with_public_callback_accepted (test_outputs.TestWebhooks.test_webhook_with_public_callback_accepted) ... ok
+test_webhook_with_ssrf_callback_rejected (test_outputs.TestWebhooks.test_webhook_with_ssrf_callback_rejected) ... ok
+test_wrong_secret_rejected (test_outputs.TestWebhooks.test_wrong_secret_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 71 tests in 15.085s
+
+OK
+
+## Alternative Independent Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- tail:
+y_rejected (test_outputs.TestWebhooks.test_tampered_body_rejected) ... ok
+test_webhook_with_public_callback_accepted (test_outputs.TestWebhooks.test_webhook_with_public_callback_accepted) ... ok
+test_webhook_with_ssrf_callback_rejected (test_outputs.TestWebhooks.test_webhook_with_ssrf_callback_rejected) ... ok
+test_wrong_secret_rejected (test_outputs.TestWebhooks.test_wrong_secret_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 71 tests in 14.655s
+
+OK
