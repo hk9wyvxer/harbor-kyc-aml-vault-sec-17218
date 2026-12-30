@@ -106,6 +106,9 @@ services:
     volumes:
       - ./environment:/workspace/environment:ro
       - ./tests:/workspace/tests:ro
+      - ./Dockerfile:/workspace/Dockerfile:ro
+      - ./docker-compose.yml:/workspace/docker-compose.yml:ro
+      - ./requirements.lock:/workspace/requirements.lock:ro
     working_dir: /workspace
     depends_on:
       db:

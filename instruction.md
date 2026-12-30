@@ -30,8 +30,9 @@ redis:7.2-alpine and waits on redis-cli ping. api builds the image,
 mounts environment read only, seeds 2400 rows, mirrors tables to
 PostgreSQL through pg8000.dbapi, writes seed and rollup keys to Redis
 through redis.Redis, and serves ThreadingHTTPServer on port 8080.
-solve mounts only environment. verify mounts environment and tests
-read only, waits for db, cache and api health, sets PGHOST=db,
+solve mounts only environment. verify mounts environment, tests and
+the read only packaging metadata files Dockerfile, docker-compose.yml
+and requirements.lock, waits for db, cache and api health, sets PGHOST=db,
 REDIS_HOST=cache, API_BASE_URL=http://api:8080 and
 REQUIRE_LIVE_INFRA=1, then runs the full unittest suite including
 live integration checks against PostgreSQL, Redis and TCP HTTP.

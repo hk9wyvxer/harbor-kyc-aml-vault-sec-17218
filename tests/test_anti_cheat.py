@@ -27,6 +27,10 @@ def read_repo(rel):
         return handle.read()
 
 
+def repo_file_present(rel):
+    return os.path.isfile(os.path.join(ROOT, rel))
+
+
 def service_block(compose, name):
     marker = "\n  " + name + ":\n"
     start = compose.index(marker) + len(marker)
@@ -147,11 +151,15 @@ class TestSourceHygiene(unittest.TestCase):
         self.assertIn("finally:", sources["pg_store.py"])
         self.assertIn("finally:", sources["cache_client.py"])
 
+    @unittest.skipUnless(repo_file_present("requirements.lock"),
+                         "requirements.lock is not mounted in this container")
     def test_requirements_pins(self):
         lock = read_repo("requirements.lock")
         self.assertIn("pg8000==1.31.2", lock)
         self.assertIn("redis==5.2.1", lock)
 
+    @unittest.skipUnless(repo_file_present("Dockerfile"),
+                         "Dockerfile is not mounted in this container")
     def test_dockerfile_packaging(self):
         dockerfile = read_repo("Dockerfile")
         self.assertIn("pip install --no-cache-dir -r requirements.lock", dockerfile)
@@ -165,6 +173,8 @@ class TestSourceHygiene(unittest.TestCase):
                                 "checkpoints", "audit", "verification")):
             self.assertNotIn(forbidden, dockerfile)
 
+    @unittest.skipUnless(repo_file_present("docker-compose.yml"),
+                         "docker-compose.yml is not mounted in this container")
     def test_compose_isolates_solve_container(self):
         compose = read_repo("docker-compose.yml")
         self.assertIn("driver: bridge", compose)
@@ -184,6 +194,9 @@ class TestSourceHygiene(unittest.TestCase):
         self.assertIn("API_BASE_URL: http://api:8080", verify)
         self.assertIn('REQUIRE_LIVE_INFRA: "1"', verify)
         self.assertIn("service_healthy", verify)
+        self.assertIn("./Dockerfile:/workspace/Dockerfile:ro", verify)
+        self.assertIn("./docker-compose.yml:/workspace/docker-compose.yml:ro", verify)
+        self.assertIn("./requirements.lock:/workspace/requirements.lock:ro", verify)
         self.assertIn("postgres:16.4-alpine", compose)
         self.assertIn("redis:7.2-alpine", compose)
         self.assertIn("pg_isready", compose)
