@@ -1,24 +1,20 @@
 """SQLite store and deterministic synthetic seed.
 
-Local offline runs use the Python standard library sqlite3 module.
-The PostgreSQL schema in environment/db/schema.sql mirrors these tables
-for the container deployment. All seeded values are synthetic.
+Route transactions use sqlite. Configured deployments mirror the
+same tables into PostgreSQL through the pg_store module. Seeded
+values are synthetic and generated from the seed catalog.
 """
 import hashlib
 import json
 import random
 import sqlite3
 
-from . import partner_auth, pii_vault, sar_chain
+from . import partner_auth, pii_vault, sar_chain, seed_data, serialization, validation
 
-PARTNERS = [
-    ("partner-a", "AlphaPay", "partner-token-a"),
-    ("partner-b", "BetaSettle", "partner-token-b"),
-    ("partner-c", "GammaRails", "partner-token-c"),
-    ("partner-d", "DeltaClear", "partner-token-d"),
-]
-TIERS = ["low", "medium", "high", "critical"]
-SUFFIXES = ["Trading", "Logistics", "Retail", "Foods", "Labs", "Travel", "Media", "Works"]
+PARTNERS = seed_data.PARTNERS
+TIERS = seed_data.TIERS
+TIER_WEIGHTS = seed_data.TIER_WEIGHTS
+SUFFIXES = seed_data.SUFFIXES
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS partners (
@@ -50,7 +46,7 @@ CREATE TABLE IF NOT EXISTS callback_log (
 class Store:
     def __init__(self, path=":memory:"):
         self.path = path
-        self.conn = sqlite3.connect(path)
+        self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
@@ -58,7 +54,26 @@ class Store:
     def close(self):
         self.conn.close()
 
+    def reset_tables(self):
+        for table in ("callback_log", "audit_chain", "webhook_nonces",
+                      "aml_rollups", "subject_keys", "subjects",
+                      "dossiers", "partners"):
+            self.conn.execute("DELETE FROM " + table)
+        self.conn.commit()
+        return self
+
+    def table_counts(self):
+        counts = {}
+        for table in ("partners", "dossiers", "subjects", "subject_keys",
+                      "aml_rollups", "webhook_nonces", "audit_chain",
+                      "callback_log"):
+            row = self.conn.execute(
+                "SELECT COUNT(*) AS c FROM " + table).fetchone()
+            counts[table] = int(row["c"])
+        return counts
+
     def seed(self, n=2400, seed=417218):
+        self.reset_tables()
         rng = random.Random(seed)
         cur = self.conn.cursor()
         for pid, name, token in PARTNERS:
@@ -69,21 +84,19 @@ class Store:
         self.conn.commit()
         for i in range(1, n + 1):
             partner_id = PARTNERS[rng.randrange(len(PARTNERS))][0]
-            tier = rng.choices(TIERS, weights=[55, 28, 12, 5])[0]
-            merchant = "Merchant %04d %s" % (i, rng.choice(SUFFIXES))
-            subject_id = "sub-%04d" % i
+            tier = rng.choices(TIERS, weights=TIER_WEIGHTS)[0]
+            merchant = seed_data.merchant_name(i, rng.choice(SUFFIXES))
+            subject_id = seed_data.subject_id(i)
             cur.execute(
                 "INSERT OR REPLACE INTO dossiers VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (i, partner_id, merchant, tier, rng.randrange(1, 100),
                  rng.randrange(1000, 900000), subject_id, "open"),
             )
-            pii_vault.enroll_subject(self, {
-                "id": subject_id,
-                "partner_id": partner_id,
-                "full_name": "Subject %04d" % i,
-                "passport": "PX%06d" % i,
-                "tin": "TIN%06d" % i,
-            })
+            payload = seed_data.subject_payload(i, partner_id)
+            problems = validation.validate_subject_payload(payload)
+            if problems:
+                raise ValueError(serialization.canonical_json(problems))
+            pii_vault.enroll_subject(self, payload)
         self.conn.commit()
         self.rebuild_rollups()
         sar_chain.append_event(self, "seed_loaded", 1, "system", {"rows": n, "seed": seed})
@@ -119,6 +132,5 @@ class Store:
         rollups = [tuple(r) for r in self.conn.execute(
             "SELECT partner_id, tier, dossier_count, total_amount_cents FROM aml_rollups "
             "ORDER BY partner_id, tier")]
-        blob = json.dumps({"dossiers": dossiers, "rollups": rollups},
-                          sort_keys=True).encode("utf-8")
+        blob = serialization.encode_json({"dossiers": dossiers, "rollups": rollups})
         return hashlib.sha256(blob).hexdigest()

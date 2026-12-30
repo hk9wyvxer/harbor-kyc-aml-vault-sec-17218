@@ -1,10 +1,4 @@
-"""Bureau webhook intake and callback URL handling.
-
-Baseline flaws: the signature is checked over re-serialized JSON
-instead of the raw body, nonces and timestamps are never checked so
-captured webhooks replay, and callback URLs are accepted without any
-SSRF validation, including cloud metadata addresses and redirects.
-"""
+"""Bureau webhook intake and callback URL handling."""
 import hashlib
 import hmac
 import json

@@ -1,5 +1,6 @@
-# Checkpoint m3: PII vault and GDPR erasure
+# Checkpoint M3
 
-AES-256-GCM per-subject encryption and key shredding added; webhook and SAR flaws remain.
-
-Replay with audit/verify_milestones.py, which copies this app tree over a scratch environment and runs the full test suite.
+AES GCM known vector. Run verify.sh from the repository root. The script uses
+python3 -B, writes output to a temporary file, prints the summary
+and exits non-zero when the check fails. No application code copy
+is stored in this checkpoint.

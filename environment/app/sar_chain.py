@@ -1,9 +1,4 @@
-"""SAR audit chain.
-
-Baseline flaws: each row hash covers only its own payload with no
-link to the previous row, and the verifier never recomputes anything,
-so mid-chain edits and deletions go undetected.
-"""
+"""SAR audit chain append, verification and command line entry."""
 import hashlib
 import json
 import sys

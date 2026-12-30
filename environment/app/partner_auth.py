@@ -1,8 +1,4 @@
-"""Partner token authentication.
-
-Baseline flaw: authorize_partner accepts every authenticated partner,
-so any partner token can reach any other partner dossier.
-"""
+"""Partner token authentication and partner authorization checks."""
 import hashlib
 
 

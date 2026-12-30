@@ -1,12 +1,8 @@
-"""Pure Python AES-256-GCM, standard library only.
+"""Pure Python AES-256-GCM implementation.
 
-Implemented from FIPS 197 and NIST SP 800-38D so the task runs offline
-with zero third party dependencies. Verified in tests against the
-all-zero key and nonce vector: plaintext of sixteen zero bytes gives
-ciphertext cea7403d4d606b6e074ec5d3baf39d18 and tag
-d0d1c8a799996bf0265b98b5d48ab919. A production service should use a
-vetted native library and a KMS; this module exists for the offline
-task environment and is constant time only in tag comparison.
+Implemented from FIPS 197 and NIST SP 800-38D. The all-zero key and
+nonce vector gives ciphertext cea7403d4d606b6e074ec5d3baf39d18 and
+tag d0d1c8a799996bf0265b98b5d48ab919 for sixteen zero bytes.
 """
 import hmac
 

@@ -1,0 +1,9 @@
+{
+  "checkpoint": "m5",
+  "milestone": "M5",
+  "title": "Source hygiene suite",
+  "verify": "checkpoints/m5/verify.sh",
+  "version": "3.0.0",
+  "seed": 417218,
+  "code_copies": 0
+}

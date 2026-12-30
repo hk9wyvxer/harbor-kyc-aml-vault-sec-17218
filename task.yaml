@@ -3,10 +3,10 @@ title: Merchant KYB KYC and AML gateway security hardening
 category: B4 security hardening and compliance retrofit
 domain: risk control and anti-fraud
 difficulty: expert
-version: 1.0.0
+version: 3.0.0
 language: python
-runtime: python 3.12 standard library only
-database: postgres 16 schema provided, sqlite for offline local runs
+runtime: python 3.12 with pg8000 1.31.2 and redis 5.2.1
+database: postgres 16.4 and redis 7.2 in compose, sqlite for offline route runs
 seed: 417218
 seed_rows: 2400
 time_limit_hours: 54
@@ -17,22 +17,28 @@ environment:
   dockerfile: Dockerfile
   compose: docker-compose.yml
   app_dir: environment/app
+  schema: db/init/001_schema.sql
+  fixtures: fixtures/seed_manifest.json
+  requirements: requirements.lock
 instruction: instruction.md
 solution:
   solve: solution/solve.sh
   reference_patch: solution/reference.patch
   alt_impl_patch: solution/alt_impl.patch
 tests:
-  command: python3 -m unittest discover -s tests -v
+  command: python3 -B -m unittest discover -s tests -v
+  live_command: docker compose run --rm verify
   files:
     - tests/test_outputs.py
     - tests/test_anti_cheat.py
+    - tests/test_live_integration.py
 milestones:
   dag: milestones/DAG.json
-  trace: milestones/trace.jsonl
   checkpoints: checkpoints
 audit:
   verify: audit/verify_all.sh
+  spdx: audit/spdx_inventory.json
+  checksums: audit/SHA256SUMS
 license: MIT
 non_goals:
   - no real customer PII or live KYC bureau integration

@@ -1,9 +1,4 @@
-"""Subject PII storage and GDPR erasure.
-
-Baseline flaws: passport and TIN are stored in plaintext columns and
-erasure only flips a flag, leaving the plaintext recoverable from a
-raw database dump.
-"""
+"""Subject PII storage, reveal and erasure operations."""
 
 
 def enroll_subject(store, subject):

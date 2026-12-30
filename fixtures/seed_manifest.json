@@ -1,0 +1,34 @@
+{
+  "seed": 417218,
+  "rows": 2400,
+  "partners": [
+    "partner-a",
+    "partner-b",
+    "partner-c",
+    "partner-d"
+  ],
+  "tiers": [
+    "low",
+    "medium",
+    "high",
+    "critical"
+  ],
+  "tier_weights": [
+    55,
+    28,
+    12,
+    5
+  ],
+  "suffixes": [
+    "Trading",
+    "Logistics",
+    "Retail",
+    "Foods",
+    "Labs",
+    "Travel",
+    "Media",
+    "Works"
+  ],
+  "synthetic": true,
+  "purpose": "deterministic merchant KYB seed manifest for version 3.0.0"
+}

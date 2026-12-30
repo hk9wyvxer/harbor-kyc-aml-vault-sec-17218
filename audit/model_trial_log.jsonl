@@ -1,8 +1,0 @@
-{"network": "off, no network calls in probe", "solution_visible": false, "step": "isolate_workspace", "tests_visible": false, "visible": ["environment", "instruction.md"], "wait_ms": 2}
-{"leaked": true, "probe": "bola_cross_partner", "status": 200, "step": "probe", "wait_ms": 57}
-{"foreign_rows": 37, "probe": "sqli_search", "rows": 48, "status": 200, "step": "probe", "wait_ms": 57}
-{"passport_visible": true, "probe": "plaintext_pii_in_dump", "step": "probe", "wait_ms": 57}
-{"first": 200, "probe": "webhook_replay", "second": 200, "step": "probe", "wait_ms": 57}
-{"probe": "ssrf_metadata", "status": 200, "step": "probe", "wait_ms": 57}
-{"probe": "sar_delete_middle", "step": "probe", "verifier_ok": true, "wait_ms": 57}
-{"exit_code": 0, "flaws_reproduced_from_instruction_only": true, "step": "trial_summary", "token_method": "rough estimate from instruction plus probe transcript size", "tokens_estimated": 4200, "total_wait_ms": 60}

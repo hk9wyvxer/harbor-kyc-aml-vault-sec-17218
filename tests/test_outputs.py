@@ -427,5 +427,67 @@ class TestRouterAndSeed(unittest.TestCase):
         second.close()
 
 
+class TestRuntimeModules(unittest.TestCase):
+    def setUp(self):
+        self.store = fresh()
+        self.headers = {"Authorization": "Bearer partner-token-a"}
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_health_offline_components(self):
+        status, body = main.handle(self.store, "GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["version"], "3.0.0")
+        self.assertIn("postgres", body["components"])
+        self.assertIn("redis", body["components"])
+
+    def test_config_summary_hides_secret_values(self):
+        from app import config
+        cfg = config.load_config({"KYB_WEBHOOK_SECRET": "hidden-value",
+                                  "PGPASSWORD": "hidden-password"})
+        summary = json.dumps(cfg.public_summary())
+        self.assertNotIn("hidden-value", summary)
+        self.assertNotIn("hidden-password", summary)
+
+    def test_cache_memory_roundtrip(self):
+        from app import cache_client, config
+        cache = cache_client.cache_for(config.load_config({}))
+        self.assertTrue(cache.ping())
+        self.assertTrue(cache.setex("kyb:test", 60, {"value": 7}))
+        self.assertIn("7", cache.get("kyb:test"))
+        self.assertEqual(cache.sadd("kyb:test-set", "partner-a"), 1)
+        self.assertEqual(cache.smembers("kyb:test-set"), ["partner-a"])
+        self.assertGreater(cache.ttl("kyb:test"), 0)
+        self.assertEqual(cache.delete("kyb:test"), 1)
+
+    def test_http_server_tcp_roundtrip(self):
+        import threading
+        import urllib.request
+        from app import http_server
+        server = http_server.make_server("127.0.0.1", 0, self.store, main.handle)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            with urllib.request.urlopen(
+                    "http://127.0.0.1:%d/health" % port, timeout=5) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            self.assertEqual(payload["status"], "ok")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_bootstrap_small_seed(self):
+        from app import config
+        cfg = config.load_config({"KYB_SEED_ROWS": "32", "KYB_SEED": "417218"})
+        summary = main.bootstrap(self.store, cfg)
+        self.assertEqual(summary["counts"]["dossiers"], 32)
+        self.assertEqual(summary["redis"]["partners"],
+                         ["partner-a", "partner-b", "partner-c", "partner-d"])
+
+
 if __name__ == "__main__":
     unittest.main()

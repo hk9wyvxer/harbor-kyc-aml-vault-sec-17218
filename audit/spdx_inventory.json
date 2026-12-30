@@ -1,5 +1,43 @@
 {
-  "runtime_third_party_dependencies": [],
+  "version": "3.0.0",
+  "runtime_third_party_dependencies": [
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "direct PostgreSQL driver"
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "role": "direct Redis driver"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "2.9.0.post0",
+      "spdx": "Apache-2.0 OR BSD-3-Clause",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "scramp",
+      "version": "1.4.5",
+      "spdx": "MIT-0",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "spdx": "MIT",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "six",
+      "version": "1.16.0",
+      "spdx": "MIT",
+      "role": "transitive dependency"
+    }
+  ],
   "components": [
     {
       "name": "CPython",
@@ -15,17 +53,59 @@
     },
     {
       "name": "PostgreSQL",
-      "version": "16-alpine",
+      "version": "16.4-alpine",
       "spdx": "PostgreSQL",
-      "role": "schema parity container"
+      "role": "live database service"
+    },
+    {
+      "name": "Redis",
+      "version": "7.2-alpine",
+      "spdx": "BSD-3-Clause",
+      "role": "live cache service"
+    },
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "direct PostgreSQL driver"
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "role": "direct Redis driver"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "2.9.0.post0",
+      "spdx": "Apache-2.0 OR BSD-3-Clause",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "scramp",
+      "version": "1.4.5",
+      "spdx": "MIT-0",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "spdx": "MIT",
+      "role": "transitive dependency"
+    },
+    {
+      "name": "six",
+      "version": "1.16.0",
+      "spdx": "MIT",
+      "role": "transitive dependency"
     },
     {
       "name": "harbor_kyc_aml_vault_sec_17218",
-      "version": "1.0.0",
+      "version": "3.0.0",
       "spdx": "MIT",
       "role": "task code, tests, audit"
     }
   ],
   "copyleft_components": [],
-  "files_scanned": 87
+  "files_scanned": 82
 }

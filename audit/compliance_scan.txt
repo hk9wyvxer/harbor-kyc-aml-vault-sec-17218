@@ -1,7 +1,8 @@
-files_scanned=87
+files_scanned=82
 credential_pattern_hits=0
 banned_punctuation_hits=0
-copyleft_dependency_hits=0
-runtime_third_party_dependencies=0
+dependency_declaration_hits=0
+runtime_third_party_dependencies=6
+direct_dependencies=pg8000==1.31.2,redis==5.2.1
 real_pii=none synthetic seed 417218 only
 compliance_ok=True

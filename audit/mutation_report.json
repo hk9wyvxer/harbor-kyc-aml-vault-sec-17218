@@ -1,8 +1,10 @@
 {
   "mutants_total": 32,
   "mutants_killed": 32,
+  "kill_rate": 1.0,
   "kill_rate_percent": 100.0,
-  "seconds": 22.695,
+  "threshold_percent": 95,
+  "seconds": 24.928,
   "base": "solution/reference.patch on scratch copies",
   "results": [
     {
@@ -12,9 +14,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 11,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.781
+      "skipped": 0,
+      "seconds": 0.85
     },
     {
       "id": "MUT-02",
@@ -23,9 +27,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 11,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.734
+      "skipped": 0,
+      "seconds": 0.852
     },
     {
       "id": "MUT-03",
@@ -34,9 +40,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 11,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.767
+      "skipped": 0,
+      "seconds": 0.853
     },
     {
       "id": "MUT-04",
@@ -45,9 +53,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 10,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.74
+      "skipped": 0,
+      "seconds": 0.825
     },
     {
       "id": "MUT-05",
@@ -56,9 +66,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 11,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.752
+      "skipped": 0,
+      "seconds": 0.869
     },
     {
       "id": "MUT-06",
@@ -67,9 +79,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 10,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.809
+      "skipped": 0,
+      "seconds": 0.89
     },
     {
       "id": "MUT-07",
@@ -78,9 +92,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 11,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.761
+      "skipped": 0,
+      "seconds": 0.815
     },
     {
       "id": "MUT-08",
@@ -89,9 +105,11 @@
       "test_class": "TestPartnerIsolation",
       "killed": true,
       "ran": 12,
+      "passed": 9,
       "failures": 3,
       "errors": 0,
-      "seconds": 0.767
+      "skipped": 0,
+      "seconds": 0.855
     },
     {
       "id": "MUT-09",
@@ -100,9 +118,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 3,
       "failures": 4,
       "errors": 2,
-      "seconds": 0.615
+      "skipped": 0,
+      "seconds": 0.667
     },
     {
       "id": "MUT-10",
@@ -111,9 +131,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 8,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.636
+      "skipped": 0,
+      "seconds": 0.66
     },
     {
       "id": "MUT-11",
@@ -122,9 +144,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 8,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.623
+      "skipped": 0,
+      "seconds": 0.673
     },
     {
       "id": "MUT-12",
@@ -133,9 +157,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 8,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.628
+      "skipped": 0,
+      "seconds": 0.667
     },
     {
       "id": "MUT-13",
@@ -144,9 +170,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 7,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.6
+      "skipped": 0,
+      "seconds": 0.678
     },
     {
       "id": "MUT-14",
@@ -155,9 +183,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 8,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.604
+      "skipped": 0,
+      "seconds": 0.671
     },
     {
       "id": "MUT-15",
@@ -166,9 +196,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 8,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.598
+      "skipped": 0,
+      "seconds": 0.688
     },
     {
       "id": "MUT-16",
@@ -177,9 +209,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 0,
       "failures": 0,
       "errors": 9,
-      "seconds": 0.125
+      "skipped": 0,
+      "seconds": 0.187
     },
     {
       "id": "MUT-17",
@@ -188,9 +222,11 @@
       "test_class": "TestPiiVault",
       "killed": true,
       "ran": 9,
+      "passed": 7,
       "failures": 0,
       "errors": 2,
-      "seconds": 0.608
+      "skipped": 0,
+      "seconds": 0.662
     },
     {
       "id": "MUT-18",
@@ -199,9 +235,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 12,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.899
+      "skipped": 0,
+      "seconds": 0.945
     },
     {
       "id": "MUT-19",
@@ -210,9 +248,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 7,
       "failures": 7,
       "errors": 0,
-      "seconds": 0.868
+      "skipped": 0,
+      "seconds": 0.91
     },
     {
       "id": "MUT-20",
@@ -221,9 +261,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 13,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.864
+      "skipped": 0,
+      "seconds": 0.908
     },
     {
       "id": "MUT-21",
@@ -232,9 +274,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 12,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.833
+      "skipped": 0,
+      "seconds": 0.907
     },
     {
       "id": "MUT-22",
@@ -243,9 +287,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 10,
       "failures": 4,
       "errors": 0,
-      "seconds": 0.855
+      "skipped": 0,
+      "seconds": 0.912
     },
     {
       "id": "MUT-23",
@@ -254,9 +300,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 12,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.824
+      "skipped": 0,
+      "seconds": 0.948
     },
     {
       "id": "MUT-24",
@@ -265,9 +313,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 13,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.87
+      "skipped": 0,
+      "seconds": 0.961
     },
     {
       "id": "MUT-25",
@@ -276,9 +326,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 13,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.854
+      "skipped": 0,
+      "seconds": 0.962
     },
     {
       "id": "MUT-26",
@@ -287,9 +339,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 12,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.839
+      "skipped": 0,
+      "seconds": 0.922
     },
     {
       "id": "MUT-27",
@@ -298,9 +352,11 @@
       "test_class": "TestWebhooks",
       "killed": true,
       "ran": 14,
+      "passed": 13,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.871
+      "skipped": 0,
+      "seconds": 0.916
     },
     {
       "id": "MUT-28",
@@ -309,9 +365,11 @@
       "test_class": "TestSarChain",
       "killed": true,
       "ran": 7,
+      "passed": 1,
       "failures": 6,
       "errors": 0,
-      "seconds": 0.497
+      "skipped": 0,
+      "seconds": 0.556
     },
     {
       "id": "MUT-29",
@@ -320,9 +378,11 @@
       "test_class": "TestSarChain",
       "killed": true,
       "ran": 7,
+      "passed": 5,
       "failures": 2,
       "errors": 0,
-      "seconds": 0.474
+      "skipped": 0,
+      "seconds": 0.552
     },
     {
       "id": "MUT-30",
@@ -331,9 +391,11 @@
       "test_class": "TestSarChain",
       "killed": true,
       "ran": 7,
+      "passed": 6,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.483
+      "skipped": 0,
+      "seconds": 0.554
     },
     {
       "id": "MUT-31",
@@ -342,9 +404,11 @@
       "test_class": "TestSarChain",
       "killed": true,
       "ran": 7,
+      "passed": 6,
       "failures": 1,
       "errors": 0,
-      "seconds": 0.501
+      "skipped": 0,
+      "seconds": 0.559
     },
     {
       "id": "MUT-32",
@@ -353,9 +417,11 @@
       "test_class": "TestSarChain",
       "killed": true,
       "ran": 7,
+      "passed": 4,
       "failures": 3,
       "errors": 0,
-      "seconds": 0.507
+      "skipped": 0,
+      "seconds": 0.548
     }
   ]
 }

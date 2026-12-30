@@ -1,0 +1,12 @@
+{
+  "version": "3.0.0",
+  "api_port": 8080,
+  "health_path": "/health",
+  "postgres_image": "postgres:16.4-alpine",
+  "redis_image": "redis:7.2-alpine",
+  "drivers": {
+    "postgres": "pg8000==1.31.2",
+    "redis": "redis==5.2.1"
+  },
+  "synthetic": true
+}

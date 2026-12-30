@@ -1,12 +1,9 @@
 {
   "checkpoint": "m3",
-  "title": "PII vault and GDPR erasure",
-  "description": "AES-256-GCM per-subject encryption and key shredding added; webhook and SAR flaws remain.",
-  "modules_from_reference": [
-    "dossier_api.py",
-    "partner_auth.py",
-    "pii_vault.py"
-  ],
+  "milestone": "M3",
+  "title": "AES GCM known vector",
+  "verify": "checkpoints/m3/verify.sh",
+  "version": "3.0.0",
   "seed": 417218,
-  "replay": "copy app/ over environment/app in a scratch tree and run python3 -m unittest discover -s tests"
+  "code_copies": 0
 }

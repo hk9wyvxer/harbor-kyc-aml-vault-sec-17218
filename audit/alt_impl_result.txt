@@ -1,7 +1,7 @@
 variant=alt_impl patch=solution/alt_impl.patch exit_code=0
-seconds=8.164
-Ran 56 tests in 8.023s
-OK
-Ran 56 tests in 8.023s
+seconds=9.154
+Ran 71 tests in 8.952s
+OK (skipped=6)
+Ran 71 tests in 8.952s
 
-OK
+OK (skipped=6)

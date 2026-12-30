@@ -1,0 +1,9 @@
+{
+  "checkpoint": "m6",
+  "milestone": "M6",
+  "title": "Compliance scan to temp output",
+  "verify": "checkpoints/m6/verify.sh",
+  "version": "3.0.0",
+  "seed": 417218,
+  "code_copies": 0
+}

@@ -1,5 +1,6 @@
-# Checkpoint m1: Vulnerable baseline
+# Checkpoint M1
 
-All four flaw classes reproduce: BOLA and SQLi, plaintext PII with flag-only erasure, webhook replay and SSRF, mutable SAR chain.
-
-Replay with audit/verify_milestones.py, which copies this app tree over a scratch environment and runs the full test suite.
+Seed catalog loads. Run verify.sh from the repository root. The script uses
+python3 -B, writes output to a temporary file, prints the summary
+and exits non-zero when the check fails. No application code copy
+is stored in this checkpoint.

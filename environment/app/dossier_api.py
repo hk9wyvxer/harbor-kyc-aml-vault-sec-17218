@@ -1,8 +1,4 @@
-"""Dossier read and search.
-
-Baseline flaws: no partner isolation (BOLA) and SQL built by string
-interpolation, so filter values can change the query structure.
-"""
+"""Dossier read and search operations for authenticated partners."""
 from . import partner_auth
 
 COLUMNS = "id, partner_id, merchant_name, tier, risk_score, amount_cents, subject_id, status"

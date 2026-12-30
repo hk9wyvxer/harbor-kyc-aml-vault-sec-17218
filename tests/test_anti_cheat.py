@@ -1,9 +1,10 @@
-"""Anti-cheat tests: randomized behavior plus source hygiene scans.
+"""Anti-cheat checks with randomized behavior and source hygiene.
 
-These run against whichever implementation is installed in
-environment/app. Randomized inputs defeat hard-coded answers keyed to
-the fixed fixtures in test_outputs.py.
+Randomized inputs defeat hard-coded answers keyed to fixed fixtures.
+Source checks use a standard library import allowlist plus the two
+pinned drivers and the application package.
 """
+import ast
 import os
 import random
 import re
@@ -17,7 +18,21 @@ from app import bureau_hooks, dossier_api, pii_vault, sar_chain  # noqa: E402
 from app.store import Store  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-SECRET = "synthetic-webhook-secret"
+SECRET = os.environ.get("KYB_WEBHOOK_SECRET", "synthetic-webhook-secret-417218")
+BANNED_IMPORTS = {"subprocess", "ctypes", "pty", "multiprocessing"}
+
+
+def read_repo(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def service_block(compose, name):
+    marker = "\n  " + name + ":\n"
+    start = compose.index(marker) + len(marker)
+    rest = compose[start:]
+    match = re.search(r"\n  [a-z][a-z0-9_-]*:\n|\nnetworks:\n", rest)
+    return rest[:match.start()] if match else rest
 
 
 class TestRandomizedBehavior(unittest.TestCase):
@@ -84,15 +99,33 @@ class TestSourceHygiene(unittest.TestCase):
         out = {}
         for name in sorted(os.listdir(base)):
             if name.endswith(".py"):
-                with open(os.path.join(base, name), encoding="utf-8") as fh:
-                    out[name] = fh.read()
+                with open(os.path.join(base, name), encoding="utf-8") as handle:
+                    out[name] = handle.read()
         return out
 
-    def test_app_does_not_read_tests(self):
+    def test_import_allowlist(self):
+        allowed = sys.stdlib_module_names - BANNED_IMPORTS | {"pg8000", "redis", "app"}
         for name, text in self.app_sources().items():
-            self.assertNotIn("test_outputs", text, name)
-            self.assertNotIn("test_anti_cheat", text, name)
-            self.assertNotIn("unittest", text, name)
+            tree = ast.parse(text, filename=name)
+            for node in ast.walk(tree):
+                modules = []
+                if isinstance(node, ast.Import):
+                    modules = [alias.name.split(".")[0] for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level:
+                        modules = ["app"]
+                    elif node.module:
+                        modules = [node.module.split(".")[0]]
+                for module in modules:
+                    self.assertIn(module, allowed, "%s imports %s" % (name, module))
+
+    def test_app_does_not_read_answer_paths(self):
+        forbidden = ("tests/", "solution/", "audit/", "checkpoints/",
+                     "test_outputs", "test_anti_cheat", "test_live_integration",
+                     "unittest")
+        for name, text in self.app_sources().items():
+            for marker in forbidden:
+                self.assertNotIn(marker, text, "%s contains %s" % (name, marker))
 
     def test_no_hardcoded_fixture_ids(self):
         for name, text in self.app_sources().items():
@@ -106,12 +139,55 @@ class TestSourceHygiene(unittest.TestCase):
             for pattern in patterns:
                 self.assertIsNone(re.search(pattern, text), name)
 
+    def test_real_driver_and_transport_markers(self):
+        sources = self.app_sources()
+        self.assertIn("pg8000.dbapi", sources["pg_store.py"])
+        self.assertIn("redis.Redis", sources["cache_client.py"])
+        self.assertIn("ThreadingHTTPServer", sources["http_server.py"])
+        self.assertIn("finally:", sources["pg_store.py"])
+        self.assertIn("finally:", sources["cache_client.py"])
+
+    def test_requirements_pins(self):
+        lock = read_repo("requirements.lock")
+        self.assertIn("pg8000==1.31.2", lock)
+        self.assertIn("redis==5.2.1", lock)
+
+    def test_dockerfile_packaging(self):
+        dockerfile = read_repo("Dockerfile")
+        self.assertIn("pip install --no-cache-dir -r requirements.lock", dockerfile)
+        self.assertIn("PYTHONDONTWRITEBYTECODE=1", dockerfile)
+        self.assertIn("PYTHONUNBUFFERED=1", dockerfile)
+        for allowed in ("COPY requirements.lock", "COPY environment/",
+                        "COPY db/init/", "COPY fixtures/", "COPY instruction.md"):
+            self.assertIn(allowed, dockerfile)
+        for forbidden in tuple("COPY " + name + "/" for name in
+                               ("tests", "verifier", "solution",
+                                "checkpoints", "audit", "verification")):
+            self.assertNotIn(forbidden, dockerfile)
+
     def test_compose_isolates_solve_container(self):
-        with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as fh:
-            compose = fh.read()
-        app_block = compose.split("app:")[1].split("oracle:")[0]
-        for forbidden in ("/tests", "/solution", "/checkpoints", "/audit"):
-            self.assertNotIn(forbidden, app_block)
+        compose = read_repo("docker-compose.yml")
+        self.assertIn("driver: bridge", compose)
+        self.assertIn("internal: true", compose)
+        self.assertNotIn("network_mode: " + "none", compose)
+        solve = service_block(compose, "solve")
+        self.assertIn("./environment:/workspace/environment", solve)
+        for forbidden in ("./tests", "./solution", "./checkpoints", "./audit"):
+            self.assertNotIn(forbidden, solve)
+        api = service_block(compose, "api")
+        self.assertIn("./environment:/workspace/environment:ro", api)
+        for forbidden in ("./tests", "./solution", "./checkpoints", "./audit"):
+            self.assertNotIn(forbidden, api)
+        verify = service_block(compose, "verify")
+        self.assertIn("PGHOST: db", verify)
+        self.assertIn("REDIS_HOST: cache", verify)
+        self.assertIn("API_BASE_URL: http://api:8080", verify)
+        self.assertIn('REQUIRE_LIVE_INFRA: "1"', verify)
+        self.assertIn("service_healthy", verify)
+        self.assertIn("postgres:16.4-alpine", compose)
+        self.assertIn("redis:7.2-alpine", compose)
+        self.assertIn("pg_isready", compose)
+        self.assertIn("redis-cli", compose)
 
 
 if __name__ == "__main__":

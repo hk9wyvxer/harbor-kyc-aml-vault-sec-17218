@@ -1,43 +1,125 @@
 services:
-  app:
-    build: .
-    environment:
-      KYB_DB: /workspace/data/kyb.db
-      KYB_WEBHOOK_SECRET: synthetic-webhook-secret
-    volumes:
-      - ./environment:/workspace/environment
-      - app-data:/workspace/data
-    ports:
-      - "8000:8000"
-    depends_on:
-      - db
-    mem_limit: 1.5g
-    cpus: 2.0
   db:
-    image: postgres:16-alpine
+    image: postgres:16.4-alpine
     environment:
       POSTGRES_DB: kyb
       POSTGRES_USER: kyb
-      POSTGRES_PASSWORD: synthetic-local-only
+      POSTGRES_PASSWORD: kyb-synthetic-password
     volumes:
-      - ./environment/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
       - db-data:/var/lib/postgresql/data
-  oracle:
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kyb -d kyb"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - internal
+  cache:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - internal
+  api:
     build: .
-    profiles: ["oracle"]
+    environment:
+      KYB_DB: /tmp/kyb.db
+      KYB_WEBHOOK_SECRET: synthetic-webhook-secret-417218
+      KYB_SEED_ROWS: "2400"
+      KYB_SEED: "417218"
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: kyb
+      PGUSER: kyb
+      PGPASSWORD: kyb-synthetic-password
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_HOST: 0.0.0.0
+      API_PORT: "8080"
+      REQUIRE_LIVE_INFRA: "1"
+      FIXTURES_DIR: /workspace/fixtures
+    volumes:
+      - ./environment:/workspace/environment:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).read()"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+    networks:
+      - internal
+  solve:
+    build: .
+    environment:
+      KYB_DB: /tmp/kyb.db
+      KYB_WEBHOOK_SECRET: synthetic-webhook-secret-417218
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: kyb
+      PGUSER: kyb
+      PGPASSWORD: kyb-synthetic-password
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_PORT: "8080"
+      REQUIRE_LIVE_INFRA: "1"
+      FIXTURES_DIR: /workspace/fixtures
     volumes:
       - ./environment:/workspace/environment
-      - ./solution:/workspace/solution:ro
-    working_dir: /workspace
-    command: ["bash", "solution/solve.sh"]
-  tests:
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    command: ["sleep", "infinity"]
+    networks:
+      - internal
+  verify:
     build: .
-    profiles: ["tests"]
+    environment:
+      KYB_DB: /tmp/kyb-verify.db
+      KYB_WEBHOOK_SECRET: synthetic-webhook-secret-417218
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: kyb
+      PGUSER: kyb
+      PGPASSWORD: kyb-synthetic-password
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_BASE_URL: http://api:8080
+      API_PORT: "8080"
+      REQUIRE_LIVE_INFRA: "1"
+      FIXTURES_DIR: /workspace/fixtures
+      PYTHONPATH: /workspace/environment
+      PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - ./environment:/workspace/environment
+      - ./environment:/workspace/environment:ro
       - ./tests:/workspace/tests:ro
     working_dir: /workspace
-    command: ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    command: ["python3", "-B", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    networks:
+      - internal
+networks:
+  internal:
+    driver: bridge
+    internal: true
 volumes:
-  app-data:
   db-data:

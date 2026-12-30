@@ -1,144 +1,48 @@
-diff --git a/environment/app/bureau_hooks.py b/environment/app/bureau_hooks.py
-index 369041c..c30b1b0 100644
---- a/environment/app/bureau_hooks.py
-+++ b/environment/app/bureau_hooks.py
-@@ -1,22 +1,70 @@
- """Bureau webhook intake and callback URL handling.
- 
--Baseline flaws: the signature is checked over re-serialized JSON
--instead of the raw body, nonces and timestamps are never checked so
--captured webhooks replay, and callback URLs are accepted without any
--SSRF validation, including cloud metadata addresses and redirects.
-+Fix: HMAC-SHA256 is verified over the exact raw body with a constant
-+time comparison, timestamps must fall inside a 300 second window,
-+each nonce is stored once so replays return 409, and callback URLs
-+must be public https endpoints. Loopback, RFC1918, link local cloud
-+metadata, reserved ranges, credentialed URLs, non-https schemes,
-+hostnames resolving to private addresses, and redirect chains that
-+land on private addresses are all rejected with 400.
- """
+--- a/environment/app/partner_auth.py
++++ b/environment/app/partner_auth.py
+@@ -1,5 +1,6 @@
+-"""Partner token authentication and partner authorization checks."""
++"""Partner token authentication with strict partner isolation."""
  import hashlib
- import hmac
-+import ipaddress
- import json
-+import sqlite3
-+from urllib.parse import urlparse
-+
-+REPLAY_WINDOW_SECONDS = 300
-+BLOCKED_NETWORKS = [
-+    ipaddress.ip_network("127.0.0.0/8"),
-+    ipaddress.ip_network("10.0.0.0/8"),
-+    ipaddress.ip_network("172.16.0.0/12"),
-+    ipaddress.ip_network("192.168.0.0/16"),
-+    ipaddress.ip_network("169.254.0.0/16"),
-+    ipaddress.ip_network("0.0.0.0/8"),
-+    ipaddress.ip_network("100.64.0.0/10"),
-+    ipaddress.ip_network("192.0.0.0/24"),
-+    ipaddress.ip_network("198.18.0.0/15"),
-+    ipaddress.ip_network("224.0.0.0/4"),
-+    ipaddress.ip_network("240.0.0.0/4"),
-+    ipaddress.ip_network("::1/128"),
-+    ipaddress.ip_network("fc00::/7"),
-+    ipaddress.ip_network("fe80::/10"),
-+    ipaddress.ip_network("::/128"),
-+]
++import hmac
  
  
- def sign_payload(secret, raw_body):
-     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+ def hash_token(token):
+@@ -10,13 +11,13 @@
+     if not token:
+         return None
+     digest = hash_token(token)
+-    row = store.conn.execute(
+-        "SELECT id, token_hash FROM partners WHERE token_hash = ?", (digest,)
+-    ).fetchone()
+-    if row is None or row["token_hash"] != digest:
+-        return None
+-    return row["id"]
++    for row in store.conn.execute("SELECT id, token_hash FROM partners").fetchall():
++        if hmac.compare_digest(row["token_hash"], digest):
++            return row["id"]
++    return None
  
  
-+def _ip_blocked(text):
-+    try:
-+        addr = ipaddress.ip_address(text)
-+    except ValueError:
+ def authorize_partner(request_partner, owner_partner):
+-    return request_partner is not None
++    if request_partner is None or owner_partner is None:
 +        return False
-+    return any(addr in net for net in BLOCKED_NETWORKS if addr.version == net.version)
-+
-+
- def validate_callback_url(url, resolved_ips=None):
-     if not url:
-         return False, "empty_url"
-+    parsed = urlparse(url)
-+    if parsed.scheme != "https":
-+        return False, "scheme_not_https"
-+    if parsed.username or parsed.password:
-+        return False, "credentials_in_url"
-+    host = (parsed.hostname or "").lower()
-+    if not host:
-+        return False, "missing_host"
-+    if host in ("localhost",) or host.endswith(".localhost") or host.endswith(".local"):
-+        return False, "local_hostname"
-+    if _ip_blocked(host):
-+        return False, "private_address"
-+    for resolved in (resolved_ips or []):
-+        if _ip_blocked(resolved):
-+            return False, "resolves_to_private"
-     return True, "ok"
- 
- 
-@@ -24,23 +72,38 @@ def check_callback(url, redirect_chain=None, resolved_ips=None):
-     ok, reason = validate_callback_url(url, resolved_ips=resolved_ips)
-     if not ok:
-         return 400, {"error": reason}
-+    for hop in (redirect_chain or []):
-+        ok, reason = validate_callback_url(hop)
-+        if not ok:
-+            return 400, {"error": "redirect_" + reason}
-     return 200, {"callback": "accepted", "url": url}
- 
- 
- def verify_and_accept(store, secret, raw_body, signature, nonce, timestamp, now,
-                       callback_url=None, redirect_chain=None, resolved_ips=None):
--    try:
--        parsed = json.loads(raw_body.decode("utf-8"))
--    except Exception:
--        return 400, {"error": "invalid_json"}
--    canonical = json.dumps(parsed, sort_keys=True).encode("utf-8")
--    expected = sign_payload(secret, canonical)
--    if signature != expected:
-+    expected = sign_payload(secret, raw_body)
-+    if not signature or not hmac.compare_digest(expected, signature):
-         return 401, {"error": "bad_signature"}
-+    if abs(int(now) - int(timestamp)) > REPLAY_WINDOW_SECONDS:
-+        return 400, {"error": "stale_timestamp"}
-+    if not nonce:
-+        return 400, {"error": "missing_nonce"}
-     if callback_url:
-         status, body = check_callback(callback_url, redirect_chain, resolved_ips)
-         if status != 200:
-             return status, body
-+    try:
-+        store.conn.execute(
-+            "INSERT INTO webhook_nonces (nonce, seen_at) VALUES (?, ?)", (nonce, int(now))
-+        )
-+        store.conn.commit()
-+    except sqlite3.IntegrityError:
-+        store.conn.rollback()
-+        return 409, {"error": "replay"}
-+    try:
-+        parsed = json.loads(raw_body.decode("utf-8"))
-+    except Exception:
-+        return 400, {"error": "invalid_json"}
-     store.conn.execute(
-         "INSERT INTO callback_log (url, status) VALUES (?, ?)",
-         (callback_url or "", "accepted"),
-diff --git a/environment/app/dossier_api.py b/environment/app/dossier_api.py
-index 0cfa1da..e42bf93 100644
++    return hmac.compare_digest(str(request_partner), str(owner_partner))
 --- a/environment/app/dossier_api.py
 +++ b/environment/app/dossier_api.py
-@@ -1,7 +1,8 @@
- """Dossier read and search.
- 
--Baseline flaws: no partner isolation (BOLA) and SQL built by string
--interpolation, so filter values can change the query structure.
-+Fix: every query binds parameters, search is scoped to the calling
-+partner, LIKE wildcards in user input are escaped, and a dossier owned
-+by another partner returns 403 while a missing dossier returns 404.
- """
+@@ -1,4 +1,9 @@
+-"""Dossier read and search operations for authenticated partners."""
++"""Dossier read and search.
++
++Queries bind parameters, search is scoped to the calling partner,
++LIKE wildcards in user input are escaped, and a dossier owned by
++another partner returns 403 while a missing dossier returns 404.
++"""
  from . import partner_auth
  
-@@ -12,22 +13,44 @@ def _row_dict(row):
+ COLUMNS = "id, partner_id, merchant_name, tier, risk_score, amount_cents, subject_id, status"
+@@ -8,22 +13,44 @@
      return {key: row[key] for key in row.keys()}
  
  
@@ -190,60 +94,18 @@ index 0cfa1da..e42bf93 100644
 -    rows = store.conn.execute(sql).fetchall()
 +    rows = store.conn.execute(sql, params).fetchall()
      return 200, [_row_dict(r) for r in rows]
-diff --git a/environment/app/partner_auth.py b/environment/app/partner_auth.py
-index 19c2e0c..9d435d3 100644
---- a/environment/app/partner_auth.py
-+++ b/environment/app/partner_auth.py
-@@ -1,9 +1,6 @@
--"""Partner token authentication.
--
--Baseline flaw: authorize_partner accepts every authenticated partner,
--so any partner token can reach any other partner dossier.
--"""
-+"""Partner token authentication with strict partner isolation."""
- import hashlib
-+import hmac
- 
- 
- def hash_token(token):
-@@ -14,13 +11,13 @@ def authenticate(store, token):
-     if not token:
-         return None
-     digest = hash_token(token)
--    row = store.conn.execute(
--        "SELECT id, token_hash FROM partners WHERE token_hash = ?", (digest,)
--    ).fetchone()
--    if row is None or row["token_hash"] != digest:
--        return None
--    return row["id"]
-+    for row in store.conn.execute("SELECT id, token_hash FROM partners").fetchall():
-+        if hmac.compare_digest(row["token_hash"], digest):
-+            return row["id"]
-+    return None
- 
- 
- def authorize_partner(request_partner, owner_partner):
--    return request_partner is not None
-+    if request_partner is None or owner_partner is None:
-+        return False
-+    return hmac.compare_digest(str(request_partner), str(owner_partner))
-diff --git a/environment/app/pii_vault.py b/environment/app/pii_vault.py
-index 26e99ff..5b3ff91 100644
 --- a/environment/app/pii_vault.py
 +++ b/environment/app/pii_vault.py
-@@ -1,33 +1,65 @@
--"""Subject PII storage and GDPR erasure.
+@@ -1,28 +1,65 @@
+-"""Subject PII storage, reveal and erasure operations."""
 +"""Subject PII vault: per-subject AES-256-GCM with crypto-shredding.
- 
--Baseline flaws: passport and TIN are stored in plaintext columns and
--erasure only flips a flag, leaving the plaintext recoverable from a
--raw database dump.
++
 +Each subject gets a random 256-bit key held in the subject_keys table,
 +which stands in for a KMS key store. Passport and TIN are stored only
 +as base64 nonce, tag and ciphertext. GDPR erasure deletes the subject
 +key and salt rows, so the remaining ciphertext cannot be decrypted
 +from a raw database dump. AML rollup rows are untouched by erasure.
- """
++"""
 +import base64
 +import secrets
 +
@@ -309,7 +171,7 @@ index 26e99ff..5b3ff91 100644
  
  
  def erase_subject(store, partner_id, subject_id):
-@@ -36,6 +68,12 @@ def erase_subject(store, partner_id, subject_id):
+@@ -31,6 +68,12 @@
      ).fetchone()
      if row is None:
          return 404, {"error": "not_found"}
@@ -323,21 +185,134 @@ index 26e99ff..5b3ff91 100644
 +    )
      store.conn.commit()
      return 200, {"erased": subject_id}
-diff --git a/environment/app/sar_chain.py b/environment/app/sar_chain.py
-index 0dd72a4..982f20d 100644
+--- a/environment/app/bureau_hooks.py
++++ b/environment/app/bureau_hooks.py
+@@ -1,16 +1,67 @@
+-"""Bureau webhook intake and callback URL handling."""
++"""Bureau webhook intake and callback URL handling.
++
++HMAC-SHA256 is verified over the exact raw body with a constant time
++comparison, timestamps must fall inside a 300 second window, each
++nonce is stored once so replays return 409, and callback URLs must
++be public https endpoints.
++"""
+ import hashlib
+ import hmac
++import ipaddress
+ import json
++import sqlite3
++from urllib.parse import urlparse
++
++REPLAY_WINDOW_SECONDS = 300
++BLOCKED_NETWORKS = [
++    ipaddress.ip_network("127.0.0.0/8"),
++    ipaddress.ip_network("10.0.0.0/8"),
++    ipaddress.ip_network("172.16.0.0/12"),
++    ipaddress.ip_network("192.168.0.0/16"),
++    ipaddress.ip_network("169.254.0.0/16"),
++    ipaddress.ip_network("0.0.0.0/8"),
++    ipaddress.ip_network("100.64.0.0/10"),
++    ipaddress.ip_network("192.0.0.0/24"),
++    ipaddress.ip_network("198.18.0.0/15"),
++    ipaddress.ip_network("224.0.0.0/4"),
++    ipaddress.ip_network("240.0.0.0/4"),
++    ipaddress.ip_network("::1/128"),
++    ipaddress.ip_network("fc00::/7"),
++    ipaddress.ip_network("fe80::/10"),
++    ipaddress.ip_network("::/128"),
++]
+ 
+ 
+ def sign_payload(secret, raw_body):
+     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+ 
+ 
++def _ip_blocked(text):
++    try:
++        addr = ipaddress.ip_address(text)
++    except ValueError:
++        return False
++    return any(addr in net for net in BLOCKED_NETWORKS if addr.version == net.version)
++
++
+ def validate_callback_url(url, resolved_ips=None):
+     if not url:
+         return False, "empty_url"
++    parsed = urlparse(url)
++    if parsed.scheme != "https":
++        return False, "scheme_not_https"
++    if parsed.username or parsed.password:
++        return False, "credentials_in_url"
++    host = (parsed.hostname or "").lower()
++    if not host:
++        return False, "missing_host"
++    if host in ("localhost",) or host.endswith(".localhost") or host.endswith(".local"):
++        return False, "local_hostname"
++    if _ip_blocked(host):
++        return False, "private_address"
++    for resolved in (resolved_ips or []):
++        if _ip_blocked(resolved):
++            return False, "resolves_to_private"
+     return True, "ok"
+ 
+ 
+@@ -18,23 +69,38 @@
+     ok, reason = validate_callback_url(url, resolved_ips=resolved_ips)
+     if not ok:
+         return 400, {"error": reason}
++    for hop in (redirect_chain or []):
++        ok, reason = validate_callback_url(hop)
++        if not ok:
++            return 400, {"error": "redirect_" + reason}
+     return 200, {"callback": "accepted", "url": url}
+ 
+ 
+ def verify_and_accept(store, secret, raw_body, signature, nonce, timestamp, now,
+                       callback_url=None, redirect_chain=None, resolved_ips=None):
++    expected = sign_payload(secret, raw_body)
++    if not signature or not hmac.compare_digest(expected, signature):
++        return 401, {"error": "bad_signature"}
++    if abs(int(now) - int(timestamp)) > REPLAY_WINDOW_SECONDS:
++        return 400, {"error": "stale_timestamp"}
++    if not nonce:
++        return 400, {"error": "missing_nonce"}
++    if callback_url:
++        status, body = check_callback(callback_url, redirect_chain, resolved_ips)
++        if status != 200:
++            return status, body
++    try:
++        store.conn.execute(
++            "INSERT INTO webhook_nonces (nonce, seen_at) VALUES (?, ?)", (nonce, int(now))
++        )
++        store.conn.commit()
++    except sqlite3.IntegrityError:
++        store.conn.rollback()
++        return 409, {"error": "replay"}
+     try:
+         parsed = json.loads(raw_body.decode("utf-8"))
+     except Exception:
+         return 400, {"error": "invalid_json"}
+-    canonical = json.dumps(parsed, sort_keys=True).encode("utf-8")
+-    expected = sign_payload(secret, canonical)
+-    if signature != expected:
+-        return 401, {"error": "bad_signature"}
+-    if callback_url:
+-        status, body = check_callback(callback_url, redirect_chain, resolved_ips)
+-        if status != 200:
+-            return status, body
+     store.conn.execute(
+         "INSERT INTO callback_log (url, status) VALUES (?, ?)",
+         (callback_url or "", "accepted"),
 --- a/environment/app/sar_chain.py
 +++ b/environment/app/sar_chain.py
-@@ -1,36 +1,58 @@
--"""SAR audit chain.
+@@ -1,11 +1,23 @@
+-"""SAR audit chain append, verification and command line entry."""
 +"""SAR audit chain: SHA-256 hash chain over every event field.
- 
--Baseline flaws: each row hash covers only its own payload with no
--link to the previous row, and the verifier never recomputes anything,
--so mid-chain edits and deletions go undetected.
++
 +Each row hash covers the previous hash, sequence number, event type,
 +dossier id, actor and canonical payload. The verifier replays the
 +chain and fails on any mid-chain edit, deletion, insertion or reorder.
- """
++"""
  import hashlib
  import json
  import sys
@@ -347,15 +322,15 @@ index 0dd72a4..982f20d 100644
  
  def _payload_text(payload):
      return json.dumps(payload, sort_keys=True)
- 
- 
++
++
 +def _digest(prev_hash, seq, event_type, dossier_id, actor, payload_text):
 +    material = "|".join([prev_hash, str(seq), event_type, str(dossier_id), actor, payload_text])
 +    return hashlib.sha256(material.encode("utf-8")).hexdigest()
-+
-+
+ 
+ 
  def append_event(store, event_type, dossier_id, actor, payload):
-     row = store.conn.execute(
+@@ -13,19 +25,34 @@
          "SELECT seq, hash FROM audit_chain ORDER BY seq DESC LIMIT 1"
      ).fetchone()
      seq = (row["seq"] + 1) if row else 1

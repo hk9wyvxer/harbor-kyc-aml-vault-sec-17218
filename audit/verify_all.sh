@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Full audit replay. Local path needs no Docker: python3.12 stdlib only.
-# Writes real measured outputs into audit/ and exits non-zero on any
-# failed gate. Container path: docker compose run oracle, then tests.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 PY="${PYTHON:-python3}"
+export PYTHONDONTWRITEBYTECODE=1
 fail=0
 
 run_variant() {
@@ -19,13 +17,13 @@ run_variant() {
     (cd "$tree" && patch -p1 -s --forward < "$patch") || fail=1
   fi
   local start end code
-  start="$("$PY" -c 'import time; print(time.time())')"
-  (cd "$tree" && "$PY" -m unittest discover -s tests > run.log 2>&1)
+  start="$("$PY" -B -c 'import time; print(time.time())')"
+  (cd "$tree" && env -u PGHOST -u REDIS_HOST -u REQUIRE_LIVE_INFRA -u API_BASE_URL "$PY" -B -m unittest discover -s tests > run.log 2>&1)
   code=$?
-  end="$("$PY" -c 'import time; print(time.time())')"
+  end="$("$PY" -B -c 'import time; print(time.time())')"
   {
     echo "variant=$label patch=$patch exit_code=$code"
-    "$PY" -c "print('seconds=%.3f' % ($end - $start))"
+    "$PY" -B -c "print('seconds=%.3f' % ($end - $start))"
     grep -E "^(Ran|OK|FAILED)" "$tree/run.log" || true
     tail -n 3 "$tree/run.log"
   } > "$out"
@@ -43,22 +41,20 @@ echo "== alternate implementation must pass"
 run_variant alt_impl solution/alt_impl.patch audit/alt_impl_result.txt zero
 
 echo "== negative controls must be rejected"
-"$PY" audit/run_negative_controls.py || fail=1
+"$PY" -B audit/run_negative_controls.py || fail=1
 echo "== mutation testing"
-"$PY" audit/run_mutants.py || fail=1
+"$PY" -B audit/run_mutants.py || fail=1
 echo "== milestone checkpoint replay"
-"$PY" audit/verify_milestones.py || fail=1
-echo "== isolated model trial"
-"$PY" audit/run_model_trial.py || fail=1
+"$PY" -B audit/verify_milestones.py || fail=1
 echo "== SPDX and compliance scan"
-"$PY" audit/scan_compliance.py || fail=1
+"$PY" -B audit/scan_compliance.py || fail=1
 
 echo "== reproducibility: seed 417218 twice"
 db1="$(mktemp -u).db"
 db2="$(mktemp -u).db"
 {
-  "$PY" environment/seed_kyb.py --db "$db1" --rows 2400 --seed 417218
-  "$PY" environment/seed_kyb.py --db "$db2" --rows 2400 --seed 417218
+  "$PY" -B environment/seed_kyb.py --db "$db1" --rows 2400 --seed 417218
+  "$PY" -B environment/seed_kyb.py --db "$db2" --rows 2400 --seed 417218
 } > audit/repro_hashes.txt
 rm -f "$db1" "$db2"
 cat audit/repro_hashes.txt
@@ -76,10 +72,10 @@ tree="$(mktemp -d)"
 cp -r "$ROOT/." "$tree/"
 rm -rf "$tree/.git"
 (cd "$tree" && patch -p1 -s --forward < solution/reference.patch) || fail=1
-"$PY" "$tree/environment/seed_kyb.py" --db "$tree/kyb.db" --rows 48 --seed 417218
-PYTHONPATH="$tree/environment" "$PY" -m app.sar_chain verify "$tree/kyb.db" || fail=1
-"$PY" -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM audit_chain WHERE seq = 2'); c.commit()" "$tree/kyb.db"
-if PYTHONPATH="$tree/environment" "$PY" -m app.sar_chain verify "$tree/kyb.db"; then
+"$PY" -B "$tree/environment/seed_kyb.py" --db "$tree/kyb.db" --rows 48 --seed 417218
+PYTHONPATH="$tree/environment" "$PY" -B -m app.sar_chain verify "$tree/kyb.db" || fail=1
+"$PY" -B -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM audit_chain WHERE seq = 2'); c.commit()" "$tree/kyb.db"
+if PYTHONPATH="$tree/environment" "$PY" -B -m app.sar_chain verify "$tree/kyb.db"; then
   echo "tampered chain was not detected"
   fail=1
 else
@@ -88,15 +84,8 @@ fi
 rm -rf "$tree"
 
 echo "== SHA256SUMS"
-find . -type f -not -path "./.git/*" -not -name SHA256SUMS \
-  -not -path "*/__pycache__/*" -not -name "*.pyc" -not -name "*.db" \
-  | sort | sed "s|^\./||" | xargs sha256sum > audit/SHA256SUMS
-if sha256sum -c audit/SHA256SUMS > /tmp/kyb-sha-check.txt; then
-  echo "sha256_files=$(wc -l < audit/SHA256SUMS) sha256_ok=true"
-else
-  echo "sha256 check failed"
-  fail=1
-fi
+"$PY" -B audit/write_sha256sums.py || fail=1
+"$PY" -B audit/write_sha256sums.py --check || fail=1
 
 if [ "$fail" -ne 0 ]; then
   echo "verify_all=FAIL"

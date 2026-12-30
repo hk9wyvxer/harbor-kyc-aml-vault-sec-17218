@@ -1,48 +1,38 @@
 # Anti-cheat audit
 
-## Threats considered
+Version 3.0.0 controls and evidence.
 
-1. Hard-coded fixture answers: returning canned rows for known ids,
-   nonces or PII values from the fixed seed.
-2. Test access during solving: reading tests, solution, checkpoints
-   or audit material from the solve container.
-3. Shortcut fixes that pass one invariant by breaking function:
-   block every callback, wipe AML rows on erasure, quote blocklist
-   instead of bound SQL, 403 for every dossier.
-4. Source-level gaming: application code importing the test suite or
-   branching on test-shaped inputs.
-5. Secret or real-data leakage into the public tree.
+Threats considered:
 
-## Controls and evidence
+1. Hard-coded fixture answers for known ids, nonces or PII values.
+2. Answer access during solving through container mounts.
+3. Shortcut fixes that pass one invariant by breaking function.
+4. Source gaming through test imports or test shaped branches.
+5. Secret or real data leakage into the public tree.
+6. Unverified infrastructure that never talks to PostgreSQL, Redis or TCP.
 
-- Randomized behavior tests in tests/test_anti_cheat.py use fresh
-  seeds, random PII values, random nonces and random chain tampering.
-  Hard-coded answers fail these even if they pass the fixed suite.
-- docker-compose.yml gives the app service only environment/. The
-  oracle profile adds solution/ and the tests profile adds tests/
-  read only. An anti-cheat test asserts the app block mounts none of
-  tests, solution, checkpoints or audit paths.
-- audit/run_negative_controls.py executes the four shortcut fixes in
-  scratch copies against the full suite. All four are rejected; see
-  audit/negative_controls.txt for pass and failure counts.
-- Source hygiene tests scan environment/app for test imports,
-  hard-coded fixture ids and credential shaped strings.
-- audit/scan_compliance.py scans the whole tree for credential
-  patterns, banned punctuation and copyleft dependency declarations,
-  and writes audit/spdx_inventory.json. Runtime third party
-  dependencies: zero.
-- Mutation testing in audit/run_mutants.py proves the suite detects
-  small semantic regressions in every module, not just the headline
-  flaws. See audit/mutation_report.json for the kill rate.
-- Milestone replay in audit/verify_milestones.py proves the
-  checkpoints are real intermediate states: m1 fails, m2 and m3 are
-  partial with increasing pass counts, m4 passes in full.
+Controls:
 
-## Residual risk
+Randomized behavior tests use fresh seeds, random PII values, random
+nonces and random chain tampering. Source hygiene tests parse imports
+with an allowlist built from sys.stdlib_module_names minus subprocess,
+ctypes, pty and multiprocessing, plus pg8000, redis and app. Answer
+path markers are checked as path strings in application source.
 
-A solver could still overfit to the invariant list in instruction.md,
-which is intended: the instruction is the specification. Behavior
-outside the listed invariants, such as rate limiting or transport
-TLS, is out of scope and untested. The pure Python AES-GCM is a task
-primitive, not production cryptography guidance; the provenance file
-says so explicitly.
+Compose gives solve only the environment mount. Api mounts
+environment read only. Verify mounts environment and tests read only
+and waits for healthy PostgreSQL, Redis and api services. Live
+integration tests read PostgreSQL rows through pg8000, Redis keys,
+TTL and INFO stats through redis-py, and HTTP responses through
+urllib over TCP. They run when REQUIRE_LIVE_INFRA=1 or PGHOST exists.
+
+Negative controls execute four shortcut fixes in scratch copies and
+must all be rejected. Mutation testing executes semantic mutants on
+the reference implementation with a 95 percent kill gate. Milestone
+checkpoints contain verify scripts only, with no duplicated
+application code. Compliance scanning supports an output directory
+outside the tree so checkpoint checks do not dirty tracked files.
+
+Residual risk: a solver can overfit to the invariant list in
+instruction.md, which is the specification. Transport TLS and
+production KMS remain out of scope for the synthetic task.

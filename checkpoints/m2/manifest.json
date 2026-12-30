@@ -1,11 +1,9 @@
 {
   "checkpoint": "m2",
-  "title": "Partner isolation and bound SQL",
-  "description": "partner_auth and dossier_api hardened; PII, webhook and SAR flaws remain.",
-  "modules_from_reference": [
-    "dossier_api.py",
-    "partner_auth.py"
-  ],
+  "milestone": "M2",
+  "title": "Own partner dossier reads",
+  "verify": "checkpoints/m2/verify.sh",
+  "version": "3.0.0",
   "seed": 417218,
-  "replay": "copy app/ over environment/app in a scratch tree and run python3 -m unittest discover -s tests"
+  "code_copies": 0
 }

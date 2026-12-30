@@ -1,59 +1,18 @@
 #!/usr/bin/env python3
 """Semantic mutation testing against the reference implementation.
 
-Each mutant is applied to a scratch copy with solution/reference.patch
+Each mutant is applied to a scratch copy with the reference patch
 installed, then the targeted test class runs. A mutant is killed when
-the suite fails. Writes audit/mutation_report.json with real timings.
+the suite fails. The gate is a kill rate of at least 95 percent.
 """
 import json
-import os, re, shutil, subprocess, sys, tempfile, time
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import os
+import shutil
+import sys
+import time
 
-def scratch():
-    dest = tempfile.mkdtemp(prefix="kyb-audit-")
-    shutil.copytree(ROOT, dest, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "*.db"))
-    return dest
-
-def apply_patch(tree, patch_rel):
-    with open(os.path.join(tree, patch_rel), "rb") as fh:
-        proc = subprocess.run(["patch", "-p1", "-s", "--forward"], cwd=tree,
-                              stdin=fh, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError("patch failed %s: %s" % (patch_rel, proc.stdout + proc.stderr))
-
-def run_tests(tree, pattern=None):
-    cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-    if pattern:
-        cmd += ["-k", pattern]
-    start = time.time()
-    proc = subprocess.run(cmd, cwd=tree, capture_output=True, text=True)
-    elapsed = time.time() - start
-    out = proc.stdout + proc.stderr
-    ran = 0
-    m = re.search(r"Ran (\d+) test", out)
-    if m:
-        ran = int(m.group(1))
-    failures = errors = 0
-    m = re.search(r"FAILED \(failures=(\d+)(?:, errors=(\d+))?\)", out)
-    if m:
-        failures = int(m.group(1)); errors = int(m.group(2) or 0)
-    m = re.search(r"FAILED \(errors=(\d+)\)", out)
-    if m:
-        errors = int(m.group(1))
-    passed = ran - failures - errors
-    return {"ran": ran, "passed": passed, "failures": failures, "errors": errors,
-            "exit_code": proc.returncode, "seconds": round(elapsed, 3),
-            "tail": "\n".join(out.strip().splitlines()[-4:])}
-
-def mutate(tree, rel, old, new):
-    path = os.path.join(tree, rel)
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    if old not in text:
-        raise RuntimeError("mutant anchor missing in %s: %r" % (rel, old[:60]))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text.replace(old, new, 1))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _harness import ROOT, apply_patch, mutate, run_tests, scratch  # noqa: E402
 
 APP = "environment/app/"
 MUTANTS = [
@@ -105,22 +64,29 @@ def main():
         killed = outcome["exit_code"] != 0
         results.append({"id": mid, "file": rel, "description": desc,
                         "test_class": pattern, "killed": killed,
-                        "ran": outcome["ran"], "failures": outcome["failures"],
-                        "errors": outcome["errors"], "seconds": outcome["seconds"]})
-        print("%s %s %s" % (mid, "KILLED" if killed else "SURVIVED", desc))
-    killed = sum(1 for r in results if r["killed"])
+                        "ran": outcome["ran"], "passed": outcome["passed"],
+                        "failures": outcome["failures"],
+                        "errors": outcome["errors"],
+                        "skipped": outcome["skipped"],
+                        "seconds": outcome["seconds"]})
+        print("%s %s %s" % (mid, "KILLED" if killed else "SURVIVED", desc), flush=True)
+    killed = sum(1 for item in results if item["killed"])
+    rate = killed / len(results) if results else 0.0
     report = {"mutants_total": len(results), "mutants_killed": killed,
-              "kill_rate_percent": round(100.0 * killed / len(results), 2),
+              "kill_rate": round(rate, 6),
+              "kill_rate_percent": round(100.0 * rate, 2),
+              "threshold_percent": 95,
               "seconds": round(time.time() - start, 3),
               "base": "solution/reference.patch on scratch copies",
               "results": results}
     out = os.path.join(ROOT, "audit", "mutation_report.json")
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2)
-        fh.write("\n")
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
     print("mutants=%d killed=%d kill_rate=%.2f%% seconds=%.3f" % (
         len(results), killed, report["kill_rate_percent"], report["seconds"]))
-    return 0 if report["kill_rate_percent"] >= 85 else 1
+    return 0 if report["kill_rate_percent"] >= 95 else 1
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

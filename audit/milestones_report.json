@@ -1,50 +1,52 @@
 {
-  "checkpoints": [
+  "milestones": [
     {
-      "checkpoint": "m1",
-      "ran": 56,
-      "passed": 19,
-      "failures": 36,
-      "errors": 1,
-      "exit_code": 1,
-      "seconds": 0.345
-    },
-    {
-      "checkpoint": "m2",
-      "ran": 56,
-      "passed": 29,
-      "failures": 26,
-      "errors": 1,
-      "exit_code": 1,
-      "seconds": 0.328
-    },
-    {
-      "checkpoint": "m3",
-      "ran": 56,
-      "passed": 36,
-      "failures": 20,
-      "errors": 0,
-      "exit_code": 1,
-      "seconds": 8.218
-    },
-    {
-      "checkpoint": "m4",
-      "ran": 56,
-      "passed": 56,
-      "failures": 0,
-      "errors": 0,
+      "id": "M1",
+      "checkpoint": "checkpoints/m1",
       "exit_code": 0,
-      "seconds": 8.005
+      "seconds": 0.07,
+      "output_tail": "m1 seed counts {'partners': 4, 'dossiers': 240, 'subjects': 240, 'subject_keys': 240, 'aml_rollups': 14, 'webhook_nonces': 0, 'audit_chain': 3, 'callback_log': 0}\nm1 verify ok"
+    },
+    {
+      "id": "M2",
+      "checkpoint": "checkpoints/m2",
+      "exit_code": 0,
+      "seconds": 0.07,
+      "output_tail": "m2 own dossier 1 partner-d\nm2 verify ok"
+    },
+    {
+      "id": "M3",
+      "checkpoint": "checkpoints/m3",
+      "exit_code": 0,
+      "seconds": 0.048,
+      "output_tail": "m3 aes vector ok\nm3 verify ok"
+    },
+    {
+      "id": "M4",
+      "checkpoint": "checkpoints/m4",
+      "exit_code": 0,
+      "seconds": 0.108,
+      "output_tail": "m4 chain head a2e84e2823d09dbb\nm4 verify ok"
+    },
+    {
+      "id": "M5",
+      "checkpoint": "checkpoints/m5",
+      "exit_code": 0,
+      "seconds": 0.191,
+      "output_tail": "\nOK\nm5 verify ok"
+    },
+    {
+      "id": "M6",
+      "checkpoint": "checkpoints/m6",
+      "exit_code": 0,
+      "seconds": 0.112,
+      "output_tail": "real_pii=none synthetic seed 417218 only\ncompliance_ok=True\nm6 verify ok"
     }
   ],
   "checks": {
     "dag_acyclic": true,
-    "trace_rows": 6,
-    "m1_fails": true,
-    "m2_partial": true,
-    "m3_partial": true,
-    "progress_increasing": true,
-    "m4_passes": true
+    "checkpoint_count": 6,
+    "all_verify_scripts_pass": true
   },
   "ok": true
 }
